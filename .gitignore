@@ -1,0 +1,20 @@
+.DS_Store
+**/.DS_Store
+**/node_modules/
+.worktrees/
+dist/
+build/
+target/
+.env
+.env.*
+*.log
+__pycache__/
+*.py[cod]
+
+# Runtime task queue & ledger artifacts (keep specs, templates, and SCHEMA.json tracked)
+.tasks/task-*.md
+.tasks/runs/
+.tasks/archive/
+.tasks/reviews/*
+!.tasks/reviews/SCHEMA.json
+.tasks/.model-catalog.cache.json

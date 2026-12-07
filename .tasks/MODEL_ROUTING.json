@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "policy": "auto-role-routing",
+  "roles": {
+    "antigravity": {
+      "decompose": "gemini-4-hydrogen-high",
+      "g1Signer": "gemini-4-hydrogen-high",
+      "g2Signer": "gemini-4-neon-medium",
+      "g3Signer": "gemini-4-carbon-high",
+      "orchestratorHard": "gemini-pro-orchestrator",
+      "orchestratorLocalClosure": "gemini-pro-orchestrator-neon"
+    },
+    "codex": {
+      "codingAndReview": "gpt-6.2-sol",
+      "codingReasoningEffort": "high",
+      "arbiter": "gpt-6.2-astra",
+      "arbiterReasoningEffort": "xhigh"
+    },
+    "dsh": {
+      "throughput": "deepseek-flash",
+      "throughputCanonical": "deepseek-v4.1-flash",
+      "provider": "deepseek-account",
+      "longContext": "kimi-k3.1-pro"
+    }
+  },
+  "deprecations": [
+    {
+      "engine": "antigravity",
+      "modelId": "gemini-pro-orchestrator-argon",
+      "label": "Orchestrator (Argon)",
+      "tagTitle": "New",
+      "tagDescription": "Argon that may offload routine steps to Hydrogen. Same Argon-level quality, fewer tokens used.",
+      "replacement": "gemini-pro-orchestrator"
+    }
+  ],
+  "discovered": {
+    "antigravitySource": "GetCascadeModelConfigData",
+    "antigravityActive": [
+      {
+        "modelId": "gemini-4-neon-high",
+        "label": "Gemini 4 Neon (High)",
+        "series": "neon",
+        "capability": "deep-reasoning",
+        "effort": "high",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-neon-xhigh",
+        "label": "Gemini 4 Neon (XHigh)",
+        "series": "neon",
+        "capability": "deep-reasoning",
+        "effort": "xhigh",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-neon-medium",
+        "label": "Gemini 4 Neon (Medium)",
+        "series": "neon",
+        "capability": "deep-reasoning",
+        "effort": "medium",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-neon-low",
+        "label": "Gemini 4 Neon (Low)",
+        "series": "neon",
+        "capability": "deep-reasoning",
+        "effort": "low",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-carbon-medium",
+        "label": "Gemini 4 Carbon (Medium)",
+        "series": "carbon",
+        "capability": "long-horizon",
+        "effort": "medium",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-carbon-high",
+        "label": "Gemini 4 Carbon (High)",
+        "series": "carbon",
+        "capability": "long-horizon",
+        "effort": "high",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-carbon-low",
+        "label": "Gemini 4 Carbon (Low)",
+        "series": "carbon",
+        "capability": "long-horizon",
+        "effort": "low",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-hydrogen-high",
+        "label": "Gemini 4 Hydrogen (High)",
+        "series": "hydrogen",
+        "capability": "fast-execution",
+        "effort": "high",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-hydrogen-xhigh",
+        "label": "Gemini 4 Hydrogen (XHigh)",
+        "series": "hydrogen",
+        "capability": "fast-execution",
+        "effort": "xhigh",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-hydrogen-medium",
+        "label": "Gemini 4 Hydrogen (Medium)",
+        "series": "hydrogen",
+        "capability": "fast-execution",
+        "effort": "medium",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-4-hydrogen-low",
+        "label": "Gemini 4 Hydrogen (Low)",
+        "series": "hydrogen",
+        "capability": "fast-execution",
+        "effort": "low",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-pro-orchestrator-neon",
+        "label": "Orchestrator (Neon)",
+        "series": "neon",
+        "capability": "deep-reasoning",
+        "effort": "high",
+        "isOrchestrator": true
+      },
+      {
+        "modelId": "gemini-pro-orchestrator",
+        "label": "Orchestrator (Carbon)",
+        "series": "carbon",
+        "capability": "long-horizon",
+        "effort": "high",
+        "isOrchestrator": true
+      }
+    ],
+    "codexSource": "models_cache.json",
+    "codexTopModels": [
+      {
+        "slug": "gpt-6.2-sol",
+        "displayName": "GPT-6.2-Sol",
+        "priority": 1,
+        "lineage": "sol",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "slug": "gpt-6.2-astra",
+        "displayName": "GPT-6.2-Astra",
+        "priority": 2,
+        "lineage": "astra",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "slug": "gpt-6.1-terra",
+        "displayName": "GPT-6.1 Terra",
+        "priority": 3,
+        "lineage": "terra",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "slug": "gpt-6.1-sol",
+        "displayName": "GPT-6.1-Sol",
+        "priority": 5,
+        "lineage": "sol",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "slug": "gpt-6-astra",
+        "displayName": "GPT-6-Astra",
+        "priority": 6,
+        "lineage": "astra",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
+        "slug": "gpt-6-sol",
+        "displayName": "GPT-6-Sol",
+        "priority": 7,
+        "lineage": "sol",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      }
+    ]
+  }
+}

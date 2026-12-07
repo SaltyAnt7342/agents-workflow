@@ -1,0 +1,16 @@
+# Let `dsh --profile headless` authenticate with the DSH desktop account login
+# instead of DEEPSEEK_API_KEY. Use with:  dsh --profile headless --patch <this file>
+# (or copy these entries into ~/.dsh/profiles/headless/cordis.patch.yml once).
+- id: agent-default-model
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+    reasoningEffort: high
+- id: authorization
+  disabled: false
+- id: credentials
+  disabled: false
+- id: deepseek-account
+  disabled: false
+  config:
+    desktopPlatform: darwin

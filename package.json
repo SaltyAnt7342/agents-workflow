@@ -1,0 +1,16 @@
+{
+  "name": "agents-workflow",
+  "version": "1.0.0",
+  "description": "Three-way agent dispatch bridge, formal handoff ledger, and cross-vendor review gates for Antigravity, DeepSeek Harness (DSH), and Codex.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test antigravity-bridge/*.test.mjs",
+    "verify": "sh antigravity-bridge/verify.sh",
+    "sync-models": "node antigravity-bridge/sync-models.mjs --apply"
+  }
+}

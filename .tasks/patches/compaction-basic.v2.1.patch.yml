@@ -1,0 +1,18 @@
+# V2.1 §4.5 — compaction-basic ratio pair.
+#
+# Apply to BOTH profiles (owner: human/Antigravity, outside DSH's ~/.dsh red line):
+#   ~/.dsh/profiles/desktop/cordis.patch.yml
+#   ~/.dsh/profiles/sdk/cordis.patch.yml
+#
+# thresholdRatio and retainRatio MUST change together. Setting thresholdRatio
+# alone to 0.08 leaves the default retainRatio 0.16, and config.ts rejects it:
+#   retainRatio (0.16) must be less than the resolved thresholdRatio (0.08)
+#
+# At a 1M window with a 64K completion reserve, 0.02 retains ~18.7K (not exactly
+# 20K). If an exact 20K tail is required, use `retainTokens: 20000` INSTEAD of
+# `retainRatio` (the two fields are mutually exclusive).
+- id: compaction-basic
+  name: "@deepseek-ai/dsh-compaction-basic"
+  config:
+    thresholdRatio: 0.08
+    retainRatio: 0.02

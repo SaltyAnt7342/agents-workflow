@@ -1,0 +1,534 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh.local/schemas/reviews/2.2.0.json",
+  "title": "DSH V2.2 Review Record",
+  "description": "Schema for a single R0 / R1 / R2-PLAN / R2-DIFF review record under .tasks/reviews/<task_id>/. A PASS is valid only for the exact six-tuple in `tuple`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_version",
+    "review_id",
+    "task_id",
+    "gate",
+    "verdict",
+    "gate_class",
+    "tuple",
+    "author_id",
+    "drafter_id",
+    "signer_id",
+    "r0_review_id",
+    "r1_review_id",
+    "r2_plan_review_id",
+    "supersedes",
+    "prev_review_id",
+    "findings",
+    "evidence",
+    "attestation",
+    "created_at"
+  ],
+  "properties": {
+    "record_version": {
+      "const": "2.2.0"
+    },
+    "review_id": {
+      "$ref": "#/$defs/review_id"
+    },
+    "task_id": {
+      "$ref": "#/$defs/task_id"
+    },
+    "gate": {
+      "enum": ["R0", "R1", "R2-PLAN", "R2-DIFF"]
+    },
+    "verdict": {
+      "enum": ["PASS", "FAIL", "BLOCKED"]
+    },
+    "gate_class": {
+      "enum": ["G0", "G1", "G2", "G3"]
+    },
+    "tuple": {
+      "$ref": "#/$defs/tuple"
+    },
+    "author_id": {
+      "$ref": "#/$defs/identity"
+    },
+    "drafter_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/identity" },
+        { "type": "null" }
+      ]
+    },
+    "signer_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/identity" },
+        { "type": "null" }
+      ]
+    },
+    "r0_review_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/review_id" },
+        { "type": "null" }
+      ]
+    },
+    "r1_review_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/review_id" },
+        { "type": "null" }
+      ]
+    },
+    "r2_plan_review_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/review_id" },
+        { "type": "null" }
+      ]
+    },
+    "supersedes": {
+      "anyOf": [
+        { "$ref": "#/$defs/review_id" },
+        { "type": "null" }
+      ]
+    },
+    "prev_review_id": {
+      "anyOf": [
+        { "$ref": "#/$defs/review_id" },
+        { "type": "null" }
+      ]
+    },
+    "drafter_exception": {
+      "enum": ["author_is_codex"]
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "evidence": {
+      "$ref": "#/$defs/evidence"
+    },
+    "attestation": {
+      "$ref": "#/$defs/attestation"
+    },
+    "human_override": {
+      "$ref": "#/$defs/human_override"
+    },
+    "r0_check": {
+      "$ref": "#/$defs/r0_check"
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "created_at": {
+      "$ref": "#/$defs/timestamp"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "gate": { "const": "R0" } },
+        "required": ["gate"]
+      },
+      "then": {
+        "properties": {
+          "tuple": {
+            "properties": {
+              "plan_hash": { "type": "null" },
+              "diff_hash": { "type": "null" },
+              "reviewer_id": {
+                "pattern": "^(machine/r0_check@|human/r0-manual@)"
+              }
+            }
+          },
+          "drafter_id": { "type": "null" },
+          "signer_id": { "type": "null" },
+          "r0_review_id": { "type": "null" },
+          "r1_review_id": { "type": "null" },
+          "r2_plan_review_id": { "type": "null" },
+          "drafter_exception": false
+        },
+        "required": ["r0_check"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "gate": { "const": "R1" } },
+        "required": ["gate"]
+      },
+      "then": {
+        "properties": {
+          "tuple": {
+            "properties": {
+              "plan_hash": { "$ref": "#/$defs/hash" },
+              "diff_hash": { "type": "null" },
+              "reviewer_id": {
+                "not": { "pattern": "^(machine/|human/r0-manual)" }
+              }
+            }
+          },
+          "drafter_id": { "type": "null" },
+          "signer_id": { "type": "null" },
+          "r0_review_id": { "$ref": "#/$defs/review_id" },
+          "r2_plan_review_id": { "type": "null" },
+          "r0_check": false,
+          "drafter_exception": false
+        },
+        "required": ["r0_review_id"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "gate": { "const": "R2-PLAN" } },
+        "required": ["gate"]
+      },
+      "then": {
+        "properties": {
+          "tuple": {
+            "properties": {
+              "plan_hash": { "$ref": "#/$defs/hash" },
+              "diff_hash": { "type": "null" }
+            }
+          },
+          "drafter_id": { "$ref": "#/$defs/identity" },
+          "signer_id": {
+            "$ref": "#/$defs/identity",
+            "pattern": "^(?!codex/)"
+          },
+          "r0_review_id": { "$ref": "#/$defs/review_id" },
+          "r1_review_id": { "$ref": "#/$defs/review_id" },
+          "r2_plan_review_id": { "type": "null" },
+          "r0_check": false
+        },
+        "required": [
+          "drafter_id",
+          "signer_id",
+          "r0_review_id",
+          "r1_review_id",
+          "r2_plan_review_id"
+        ],
+        "allOf": [
+          {
+            "if": { "not": { "required": ["drafter_exception"] } },
+            "then": {
+              "properties": {
+                "drafter_id": { "pattern": "^codex/" }
+              }
+            }
+          },
+          {
+            "if": { "required": ["drafter_exception"] },
+            "then": {
+              "properties": {
+                "drafter_id": { "pattern": "^(?!codex/)" }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": { "gate": { "const": "R2-DIFF" } },
+        "required": ["gate"]
+      },
+      "then": {
+        "properties": {
+          "tuple": {
+            "properties": {
+              "plan_hash": { "$ref": "#/$defs/hash" },
+              "diff_hash": { "$ref": "#/$defs/hash" }
+            }
+          },
+          "drafter_id": { "$ref": "#/$defs/identity" },
+          "signer_id": {
+            "$ref": "#/$defs/identity",
+            "pattern": "^(?!codex/)"
+          },
+          "r0_review_id": { "$ref": "#/$defs/review_id" },
+          "r1_review_id": { "$ref": "#/$defs/review_id" },
+          "r2_plan_review_id": { "$ref": "#/$defs/review_id" },
+          "r0_check": false
+        },
+        "required": [
+          "drafter_id",
+          "signer_id",
+          "r0_review_id",
+          "r1_review_id",
+          "r2_plan_review_id"
+        ],
+        "allOf": [
+          {
+            "if": { "not": { "required": ["drafter_exception"] } },
+            "then": {
+              "properties": {
+                "drafter_id": { "pattern": "^codex/" }
+              }
+            }
+          },
+          {
+            "if": { "required": ["drafter_exception"] },
+            "then": {
+              "properties": {
+                "drafter_id": { "pattern": "^(?!codex/)" }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "base_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+    },
+    "identity": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]{1,31}/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(@[A-Za-z0-9][A-Za-z0-9._-]{0,31})?(#[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$"
+    },
+    "review_id": {
+      "type": "string",
+      "pattern": "^rvw-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "tuple": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "base_commit",
+        "scope_hash",
+        "plan_hash",
+        "diff_hash",
+        "reviewer_id"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "#/$defs/task_id"
+        },
+        "base_commit": {
+          "$ref": "#/$defs/base_commit"
+        },
+        "scope_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "plan_hash": {
+          "anyOf": [
+            { "$ref": "#/$defs/hash" },
+            { "type": "null" }
+          ]
+        },
+        "diff_hash": {
+          "anyOf": [
+            { "$ref": "#/$defs/hash" },
+            { "type": "null" }
+          ]
+        },
+        "reviewer_id": {
+          "$ref": "#/$defs/identity"
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["severity", "check", "message"],
+      "properties": {
+        "severity": {
+          "enum": ["info", "minor", "major", "blocker"]
+        },
+        "check": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["independent_read"],
+      "properties": {
+        "independent_read": {
+          "type": "boolean"
+        },
+        "tests": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "diff_stat": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "logs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/hash"
+          }
+        },
+        "checked": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheme", "value", "signed_at"],
+      "properties": {
+        "scheme": {
+          "const": "sha256-attestation-v1"
+        },
+        "value": {
+          "$ref": "#/$defs/hash"
+        },
+        "signed_at": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "human_override": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approved_by", "approved_at", "reason"],
+      "properties": {
+        "approved_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "approved_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "tuple_snapshot": {
+          "type": "object"
+        }
+      }
+    },
+    "r0_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "exit_code", "machine"],
+      "properties": {
+        "check": {
+          "const": "r0"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "exit_code": {
+          "enum": [0, 10, 20, 30]
+        },
+        "machine": {
+          "type": "boolean"
+        },
+        "verdict": {
+          "enum": ["PASS", "FAIL", "ERROR"]
+        },
+        "gate_class": {
+          "enum": ["G0", "G1", "G2", "G3"]
+        },
+        "tuple": {
+          "$ref": "#/$defs/tuple"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "status"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^R0-[0-9]{2}$"
+              },
+              "status": {
+                "enum": ["PASS", "FAIL", "ERROR"]
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            }
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "generated_at": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    }
+  },
+  "x-tuple": [
+    "task_id",
+    "base_commit",
+    "scope_hash",
+    "plan_hash",
+    "diff_hash",
+    "reviewer_id"
+  ],
+  "x-gates": ["R0", "R1", "R2-PLAN", "R2-DIFF"],
+  "x-invariants": [
+    "A PASS is valid only for the exact six-tuple in tuple; any field change yields E_REVIEW_TUPLE_DRIFT and requires re-review from the earliest affected gate.",
+    "R0 PASS may only be issued by machine/r0_check@*; human/r0-manual@* is a P0 provisional record and MUST set r0_check.machine=false.",
+    "R0 plan_hash and diff_hash MUST be null; R1 plan_hash MUST be set and diff_hash null; R2-PLAN diff_hash MUST be null; R2-DIFF plan_hash and diff_hash MUST both be set.",
+    "For R2 gates, tuple.reviewer_id MUST equal signer_id; drafter_id and signer_id MUST be different identities and MUST NOT share a model instance or session.",
+    "author_id MUST differ from reviewer_id (R1), drafter_id (R2) and signer_id (R2).",
+    "R2 drafter vendor MUST be codex unless drafter_exception=author_is_codex; R2 signer vendor MUST NOT be codex.",
+    "R2-DIFF MUST reference an R2-PLAN PASS with the same task_id, scope_hash and plan_hash; missing either record yields E_R2_EVIDENCE_INCOMPLETE.",
+    "Records are append-only; supersedes and prev_review_id MUST form an acyclic chain per task_id. FAIL records MUST NOT be deleted or rewritten.",
+    "attestation.value MUST equal sha256 of the canonical record excluding attestation; canonicalization is RFC 8785 JCS.",
+    "DSH MUST NOT create, modify, delete, rename, stage or commit review evidence under .tasks/reviews/**; only the Orchestrator or a human may write.",
+    "gate_class may only be raised; any downgrade yields E_GATE_DOWNGRADE.",
+    "A review record with verdict FAIL or BLOCKED MUST NOT be treated as approval by any later PASS unless a new record with a new six-tuple supersedes it."
+  ]
+}
