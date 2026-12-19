@@ -69,7 +69,9 @@ while (Date.now() < deadline) {
     console.log(`[chat] new steps: ${fresh.map((s) => String(s.type || '?').replace('CORTEX_STEP_TYPE_', '')).join(', ')}`);
     announced = true;
   }
-  const userIndex = fresh.findIndex((step) => step.type === 'CORTEX_STEP_TYPE_USER_INPUT');
+  const userIndex = fresh.findIndex(
+    (step) => step.type === 'CORTEX_STEP_TYPE_USER_INPUT' || step.type === 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+  );
   if (userIndex < 0) continue;
   const answered = fresh
     .slice(userIndex + 1)

@@ -201,13 +201,29 @@ function execFileAsync(bin, args, options) {
   });
 }
 
+function agentapiEnv(address, csrf) {
+  const env = {
+    ...process.env,
+    ANTIGRAVITY_LS_ADDRESS: address,
+    ANTIGRAVITY_CSRF_TOKEN: csrf,
+  };
+  // Strip caller IDE conversation/project context so sidecar RPC never hits cross-project PermissionDenied.
+  delete env.ANTIGRAVITY_PROJECT_ID;
+  delete env.ANTIGRAVITY_CONVERSATION_ID;
+  delete env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
+  delete env.ANTIGRAVITY_TRAJECTORY_ID;
+  delete env.ANTIGRAVITY_SOURCE_METADATA;
+  delete env.ANTIGRAVITY_AGENT;
+  return env;
+}
+
 /**
  * Continue an existing Antigravity conversation by sending a message and
  * polling GetCascadeTrajectorySteps for the newly appended planner response.
  *
  * @param {string} conversationId
  * @param {string} prompt
- * @param {{timeoutMs?: number, model?: string}} [options]
+ * @param {{timeoutMs?: number, model?: string, agentapiBin?: string}} [options]
  * @returns {Promise<{conversationId: string, answer: string, model: string|null}>}
  */
 export async function continueTask(conversationId, prompt, options = {}) {
@@ -215,22 +231,24 @@ export async function continueTask(conversationId, prompt, options = {}) {
     throw new Error('conversationId is required to continue an Antigravity conversation');
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const agentapiBin = options.agentapiBin || AGENTAPI;
   const { address, csrf } = await discoverLanguageServer();
 
   const beforeData = await rpc(address, csrf, 'GetCascadeTrajectorySteps', { cascadeId: conversationId });
   const beforeSteps = beforeData.steps ?? [];
   const beforeLen = beforeSteps.length;
-  const beforeLast = answerFromSteps(beforeSteps);
 
-  await execFileAsync(AGENTAPI, ['send-message', conversationId, prompt], {
+  const sendResult = await execFileAsync(agentapiBin, ['send-message', conversationId, prompt], {
     encoding: 'utf8',
     timeout: Math.min(timeoutMs, 120_000),
-    env: {
-      ...process.env,
-      ANTIGRAVITY_LS_ADDRESS: address,
-      ANTIGRAVITY_CSRF_TOKEN: csrf,
-    },
+    env: agentapiEnv(address, csrf),
   });
+  const sendRaw = (sendResult.stdout ?? '').trim();
+  if (sendRaw) {
+    let sendPayload;
+    try { sendPayload = JSON.parse(sendRaw); } catch {}
+    if (sendPayload?.error) throw new Error(`agentapi error: ${sendPayload.error}`);
+  }
 
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -244,15 +262,22 @@ export async function continueTask(conversationId, prompt, options = {}) {
     const list = data.steps ?? [];
     if (list.length > beforeLen) {
       const fresh = list.slice(beforeLen);
-      const userIdx = fresh.findIndex((step) => step.type === 'CORTEX_STEP_TYPE_USER_INPUT');
-      const answered = userIdx >= 0 && fresh.slice(userIdx + 1).some(
-        (step) => step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE' && step.status === 'CORTEX_STEP_STATUS_DONE',
+      // `agentapi send-message` records CORTEX_STEP_TYPE_SYSTEM_MESSAGE (or USER_INPUT with --as-user).
+      const inputIdx = fresh.findIndex(
+        (step) => step.type === 'CORTEX_STEP_TYPE_USER_INPUT' || step.type === 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
       );
-      if (answered) {
-        await sleep(1500);
+      const searchSlice = inputIdx >= 0 ? fresh.slice(inputIdx + 1) : fresh;
+      const doneStep = searchSlice.find(
+        (step) => step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'
+          && step.status === 'CORTEX_STEP_STATUS_DONE'
+          && Boolean(step.plannerResponse?.modifiedResponse || step.plannerResponse?.response),
+      );
+      if (doneStep) {
+        await sleep(800);
         const settledData = await rpc(address, csrf, 'GetCascadeTrajectorySteps', { cascadeId: conversationId });
-        const settled = answerFromSteps(settledData.steps);
-        if (settled && settled !== beforeLast) {
+        const settledSlice = (settledData.steps ?? []).slice(beforeLen);
+        const settled = answerFromSteps(settledSlice) || answerFromSteps(settledData.steps);
+        if (settled) {
           return {
             conversationId,
             answer: settled,
@@ -308,11 +333,7 @@ export async function dispatchTask(prompt, options = {}) {
     cwd: options.cwd || process.cwd(),
     encoding: 'utf8',
     timeout: Math.min(timeoutMs, 120_000),
-    env: {
-      ...process.env,
-      ANTIGRAVITY_LS_ADDRESS: address,
-      ANTIGRAVITY_CSRF_TOKEN: csrf,
-    },
+    env: agentapiEnv(address, csrf),
   });
   const raw = (result.stdout ?? '').trim();
   let payload;

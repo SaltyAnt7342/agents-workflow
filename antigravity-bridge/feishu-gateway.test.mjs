@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
-import { discoverLanguageServer } from './lib.mjs';
+import { continueTask, discoverLanguageServer } from './lib.mjs';
 import { renderFinalCard } from './feishu-card.mjs';
 import {
   FeishuGateway,
@@ -455,6 +455,58 @@ test('discoverLanguageServer reads Antigravity hub_*.json daemon files when CLI 
   } finally {
     if (prevAddr !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = prevAddr;
     if (prevCsrf !== undefined) process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrf;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('continueTask resolves when agentapi send-message injects CORTEX_STEP_TYPE_SYSTEM_MESSAGE', async () => {
+  const dir = mkdtempSync(path.join(workDir, 'cont-rpc-'));
+  const fakeAgentapi = path.join(dir, 'agentapi');
+  const steps = [
+    { type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE' },
+    { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_DONE', plannerResponse: { response: '第一轮回复' } },
+  ];
+  writeFileSync(fakeAgentapi, '#!/bin/sh\necho "{}"\n', { mode: 0o755 });
+
+  let calls = 0;
+  const server = createServer((req, res) => {
+    if (req.url === '/healthz') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ instanceId: 'inst-cont', status: 'ok' }));
+      return;
+    }
+    if (req.url?.endsWith('/GetCascadeTrajectorySteps')) {
+      calls += 1;
+      if (calls === 2) {
+        steps.push(
+          { type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE', status: 'CORTEX_STEP_STATUS_DONE' },
+          { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_DONE', plannerResponse: { response: '第一轮回复' } },
+        );
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ steps }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+
+  const prevAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
+  const prevCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${port}`;
+  process.env.ANTIGRAVITY_CSRF_TOKEN = 'test-csrf';
+
+  try {
+    const out = await continueTask('conv-test-1', 'hi', { agentapiBin: fakeAgentapi, timeoutMs: 10_000 });
+    assert.equal(out.conversationId, 'conv-test-1');
+    assert.equal(out.answer, '第一轮回复');
+  } finally {
+    if (prevAddr !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = prevAddr;
+    else delete process.env.ANTIGRAVITY_LS_ADDRESS;
+    if (prevCsrf !== undefined) process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrf;
+    else delete process.env.ANTIGRAVITY_CSRF_TOKEN;
     await new Promise((resolve) => server.close(resolve));
   }
 });
