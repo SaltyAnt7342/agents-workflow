@@ -245,5 +245,8 @@ node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/
   - `ownerOpenIds`：允许下达指令的飞书`open_id`白名单（默认自动读取`lark-cli auth status`的当前用户）
   - `allowedChatIds`：默认`[]`（仅限私聊，群聊默认拒绝）
   - `workspaces`：仓库别名映射，例如`{ "my-app": { "path": "/path/to/repo" } }`（Phase 1强制锁定为只读沙箱）
-- **指令格式**：私聊直接发送问题即可；支持可选前缀`@repo:<别名>`、`@engine:dsh|codex|antigravity`、`@mode:ask|review`。
+  - `triageEngine`：默认分诊引擎（`antigravity` / `dsh` / `codex`）
+- **默认引擎选型**：Antigravity使用`gemini-helium-high`（`auto` + `decompose`），Codex使用`gpt-6.3-astra`（`high`），DSH使用`deepseek-flash`（`high`）。
+- **指令格式**：私聊直接发送问题即可；支持可选前缀`@repo:<别名>`、`@engine:dsh|codex|antigravity`、`@model:<型号>`（未写`@engine:`时按型号名自动识别引擎）、`@mode:ask|review`与`/new`（或`@new`清空上下文新开对话）。
+- **上下文续聊**：同一私聊窗口下同一引擎/工作区/型号默认自动接续上一轮会话（Antigravity通过`agentapi send-message`续接，DSH/Codex通过`sessionId`/`threadId`续接；若旧会话失效则自动新开）。
 - **卡片交互与兜底**：若飞书开发者后台已订阅`card.action.trigger`，可直接点击卡片按钮选择；若尚未订阅，网关会自动保持纯文本兜底模式，在私聊直接回复选项数字（如`1`、`2`）或`取消`即可继续。

@@ -9,6 +9,7 @@ import { renderFinalCard } from './feishu-card.mjs';
 import {
   FeishuGateway,
   extractMessageText,
+  inferEngineFromModel,
   isAuthorizedMessage,
   parseDirective,
   parseTextReplyForOpenCard,
@@ -318,4 +319,102 @@ test('feishu-service.sh print-plist emits valid launchd config with PATH and Kee
   assert.match(plist, /feishu-gateway\.mjs/);
   assert.match(plist, /<key>SuccessfulExit<\/key>\s*<false\/>/);
   assert.match(plist, /\.local\/bin/);
+});
+
+test('parseDirective parses @model and @new and infers engine from model name', () => {
+  assert.equal(inferEngineFromModel('gpt-6.3-astra'), 'codex');
+  assert.equal(inferEngineFromModel('gemini-4-carbon-high'), 'antigravity');
+  assert.equal(inferEngineFromModel('deepseek-flash'), 'dsh');
+
+  const d1 = parseDirective('@model:gemini-4-carbon-high @new 深度分析一下');
+  assert.equal(d1.engine, 'antigravity');
+  assert.equal(d1.model, 'gemini-4-carbon-high');
+  assert.equal(d1.fresh, true);
+  assert.equal(d1.text, '深度分析一下');
+
+  const d2 = parseDirective('@model:gpt-6.2-sol 帮我审一下');
+  assert.equal(d2.engine, 'codex');
+  assert.equal(d2.model, 'gpt-6.2-sol');
+  assert.equal(d2.fresh, false);
+});
+
+test('FeishuGateway continues DM context for Antigravity, handles stale-session fallback, and resets on /new', async () => {
+  const cfg = baseConfig('antigravity-cont', { triageEngine: 'antigravity' });
+  const store = new FeishuStateStore(cfg.stateDir);
+  const transport = createMockTransport();
+  const seen = [];
+  let failStaleOnce = false;
+
+  const gateway = new FeishuGateway({
+    config: cfg,
+    store,
+    transport,
+    executors: {
+      async dsh() { throw new Error('unexpected'); },
+      async codex() { throw new Error('unexpected'); },
+      async antigravity({ prompt, sessionId, model }) {
+        seen.push({ prompt, sessionId: sessionId || null, model: model || null });
+        if (failStaleOnce && sessionId === 'conv-ag-1') {
+          failStaleOnce = false;
+          throw new Error('conversation expired');
+        }
+        return {
+          answer: sessionId ? '接续上一轮继续分析完毕。' : '第一轮分析完毕。',
+          sessionId: sessionId || `conv-ag-${seen.length}`,
+          engine: 'antigravity',
+        };
+      },
+    },
+    log: () => {},
+  });
+
+  // Turn 1: fresh Antigravity conversation
+  await gateway.handleIncomingMessage({
+    message_id: 'om_ag_1',
+    chat_id: 'oc_dm_ag',
+    chat_type: 'p2p',
+    sender_id: 'ou_owner_1',
+    sender_type: 'user',
+    content: '国外卖什么小商品容易火？',
+  });
+  assert.equal(seen[0].sessionId, null);
+  assert.match(transport.patched.at(-1).card.body.elements[0].content, /antigravity \(只读闭环 @alpha\)/);
+
+  // Turn 2: automatically continues conv-ag-1
+  await gateway.handleIncomingMessage({
+    message_id: 'om_ag_2',
+    chat_id: 'oc_dm_ag',
+    chat_type: 'p2p',
+    sender_id: 'ou_owner_1',
+    sender_type: 'user',
+    content: '那欧洲市场呢？',
+  });
+  assert.equal(seen[1].sessionId, 'conv-ag-1');
+  assert.match(transport.patched.at(-1).card.body.elements[0].content, /antigravity \(续聊 @alpha\)/);
+
+  // Turn 3: stale session error falls back automatically to a fresh session
+  failStaleOnce = true;
+  await gateway.handleIncomingMessage({
+    message_id: 'om_ag_3',
+    chat_id: 'oc_dm_ag',
+    chat_type: 'p2p',
+    sender_id: 'ou_owner_1',
+    sender_type: 'user',
+    content: '再看看东南亚',
+  });
+  assert.equal(seen[2].sessionId, 'conv-ag-1');
+  assert.equal(seen[3].sessionId, null);
+  assert.match(transport.patched.at(-1).card.body.elements[0].content, /新开会话/);
+
+  // Turn 4: standalone /new clears active sessions
+  const reset = await gateway.handleIncomingMessage({
+    message_id: 'om_ag_4',
+    chat_id: 'oc_dm_ag',
+    chat_type: 'p2p',
+    sender_id: 'ou_owner_1',
+    sender_type: 'user',
+    content: '/new',
+  });
+  assert.equal(reset.clearedSessions, true);
+  assert.equal(store.getActiveSession('oc_dm_ag', 'antigravity:alpha:default'), null);
 });

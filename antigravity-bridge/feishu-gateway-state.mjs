@@ -123,6 +123,31 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
                 wf.write("\\n")
             os.replace(tmp, file_path)
             result = {"ok": True, "card": data}
+    elif op == "save_session":
+        if data is None or not isinstance(data, dict):
+            data = {"sessions": {}}
+        sessions = data.setdefault("sessions", {})
+        sessions[payload["key"]] = payload["entry"]
+        tmp = f"{file_path}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as wf:
+            json.dump(data, wf, ensure_ascii=False, indent=2)
+            wf.write("\\n")
+        os.replace(tmp, file_path)
+        result = {"ok": True, "entry": payload["entry"]}
+    elif op == "delete_session":
+        if data is not None and isinstance(data, dict):
+            sessions = data.get("sessions", {})
+            key = payload.get("key")
+            if key is None:
+                data["sessions"] = {}
+            else:
+                sessions.pop(key, None)
+            tmp = f"{file_path}.tmp.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as wf:
+                json.dump(data, wf, ensure_ascii=False, indent=2)
+                wf.write("\\n")
+            os.replace(tmp, file_path)
+        result = {"ok": True}
     else:
         raise ValueError(f"unsupported op: {op}")
 
@@ -249,8 +274,41 @@ export class FeishuStateStore {
     this.stateDir = path.resolve(stateDir);
     this.messagesDir = path.join(this.stateDir, 'messages');
     this.cardsDir = path.join(this.stateDir, 'cards');
+    this.sessionsDir = path.join(this.stateDir, 'sessions');
     mkdirSync(this.messagesDir, { recursive: true });
     mkdirSync(this.cardsDir, { recursive: true });
+    mkdirSync(this.sessionsDir, { recursive: true });
+  }
+
+  sessionFile(chatId) {
+    return path.join(this.sessionsDir, `${safeId(chatId, 'chat')}.json`);
+  }
+
+  getActiveSession(chatId, key) {
+    const filePath = this.sessionFile(chatId);
+    if (!existsSync(filePath)) return null;
+    try {
+      const data = JSON.parse(readFileSync(filePath, 'utf8'));
+      return data?.sessions?.[key] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  saveActiveSession(chatId, key, entry) {
+    const filePath = this.sessionFile(chatId);
+    return runLockedOp(filePath, 'save_session', {
+      key,
+      entry: {
+        ...entry,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+  }
+
+  clearActiveSession(chatId, key = null) {
+    const filePath = this.sessionFile(chatId);
+    return runLockedOp(filePath, 'delete_session', { key });
   }
 
   messageFile(messageId) {

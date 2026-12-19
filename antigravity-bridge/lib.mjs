@@ -6,7 +6,7 @@
 // The CLI needs ANTIGRAVITY_LS_ADDRESS + ANTIGRAVITY_CSRF_TOKEN. Both are
 // recoverable from the running process, which is what discoverLanguageServer
 // does when the environment does not already provide them.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {
@@ -137,15 +137,99 @@ function answerFromSteps(steps) {
   return last ? last.plannerResponse.modifiedResponse || last.plannerResponse.response : null;
 }
 
+function execFileAsync(bin, args, options) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, options, (error, stdout, stderr) => {
+      if (error) {
+        const detail = (stderr || stdout || error.message || '').trim();
+        reject(Object.assign(new Error(detail || error.message), { cause: error, stdout, stderr }));
+        return;
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
+
 /**
- * Create a new Antigravity conversation, let the agent finish, and return its
+ * Continue an existing Antigravity conversation by sending a message and
+ * polling GetCascadeTrajectorySteps for the newly appended planner response.
+ *
+ * @param {string} conversationId
+ * @param {string} prompt
+ * @param {{timeoutMs?: number, model?: string}} [options]
+ * @returns {Promise<{conversationId: string, answer: string, model: string|null}>}
+ */
+export async function continueTask(conversationId, prompt, options = {}) {
+  if (!conversationId || typeof conversationId !== 'string') {
+    throw new Error('conversationId is required to continue an Antigravity conversation');
+  }
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const { address, csrf } = await discoverLanguageServer();
+
+  const beforeData = await rpc(address, csrf, 'GetCascadeTrajectorySteps', { cascadeId: conversationId });
+  const beforeSteps = beforeData.steps ?? [];
+  const beforeLen = beforeSteps.length;
+  const beforeLast = answerFromSteps(beforeSteps);
+
+  await execFileAsync(AGENTAPI, ['send-message', conversationId, prompt], {
+    encoding: 'utf8',
+    timeout: Math.min(timeoutMs, 120_000),
+    env: {
+      ...process.env,
+      ANTIGRAVITY_LS_ADDRESS: address,
+      ANTIGRAVITY_CSRF_TOKEN: csrf,
+    },
+  });
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let data;
+    try {
+      data = await rpc(address, csrf, 'GetCascadeTrajectorySteps', { cascadeId: conversationId });
+    } catch {
+      await sleep(1500);
+      continue;
+    }
+    const list = data.steps ?? [];
+    if (list.length > beforeLen) {
+      const fresh = list.slice(beforeLen);
+      const userIdx = fresh.findIndex((step) => step.type === 'CORTEX_STEP_TYPE_USER_INPUT');
+      const answered = userIdx >= 0 && fresh.slice(userIdx + 1).some(
+        (step) => step.type === 'CORTEX_STEP_TYPE_PLANNER_RESPONSE' && step.status === 'CORTEX_STEP_STATUS_DONE',
+      );
+      if (answered) {
+        await sleep(1500);
+        const settledData = await rpc(address, csrf, 'GetCascadeTrajectorySteps', { cascadeId: conversationId });
+        const settled = answerFromSteps(settledData.steps);
+        if (settled && settled !== beforeLast) {
+          return {
+            conversationId,
+            answer: settled,
+            model: options.model || null,
+          };
+        }
+      }
+    }
+    await sleep(1200);
+  }
+  throw new Error(
+    `timed out after ${Math.round(timeoutMs / 1000)}s waiting for reply in conversation ${conversationId}`,
+  );
+}
+
+/**
+ * Create a new Antigravity conversation (or continue an existing one when
+ * options.conversationId is provided), let the agent finish, and return its
  * final answer.
  *
  * @param {string} prompt
- * @param {{model?: string, title?: string, cwd?: string, timeoutMs?: number}} options
- * @returns {Promise<{conversationId: string, answer: string, model: string}>}
+ * @param {{model?: string, role?: string, exact?: boolean, title?: string, cwd?: string, timeoutMs?: number, conversationId?: string}} options
+ * @returns {Promise<{conversationId: string, answer: string, model: string|null}>}
  */
 export async function dispatchTask(prompt, options = {}) {
+  if (options.conversationId) {
+    return continueTask(options.conversationId, prompt, options);
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const { address, csrf } = await discoverLanguageServer();
 
