@@ -14,7 +14,8 @@ const schema = {
       type: 'string',
       description:
         `Antigravity model ID, "auto", or alias. Default: ${DEFAULT_ANTIGRAVITY_MODEL} (or resolved via role). `
-        + 'Aliases: hydrogen (gemini-4-hydrogen-high), hydrogen-xhigh, '
+        + 'Aliases: helium (gemini-helium-high), helium-xhigh, '
+        + 'hydrogen (gemini-4-hydrogen-high, precursor), hydrogen-xhigh, '
         + 'neon (gemini-4-neon-high), neon-medium, neon-xhigh, '
         + 'carbon (gemini-4-carbon-high), carbon-medium, carbon-low, '
         + 'orchestrator / orchestrator-carbon (gemini-pro-orchestrator), orchestrator-neon (gemini-pro-orchestrator-neon), '

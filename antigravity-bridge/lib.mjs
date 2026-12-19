@@ -23,7 +23,7 @@ const AGENTAPI = process.env.AGENTAPI_BIN
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 const CATALOG_TTL_MS = 5 * 60 * 1000;
 
-export const DEFAULT_ANTIGRAVITY_MODEL = 'gemini-4-hydrogen-high';
+export const DEFAULT_ANTIGRAVITY_MODEL = 'gemini-helium-high';
 export const MODEL_ALIASES = BASELINE_ANTIGRAVITY_ALIASES;
 
 let cachedCatalogState = null;

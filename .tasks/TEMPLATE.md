@@ -20,14 +20,14 @@ budget_cny：0.30                   # 任务累计金额上限
 review_reserve_cny：0.05           # 评审预留；不足不构成跳审理由
 timeout_seconds：600               # 墙钟；到期真实中断
 fresh：false                       # true 时新建上下文，但继承已用步数/金额
-model：deepseek-v4.1-flash          # 账号池默认 deepseek-flash；Codex 写码填 gpt-6.2-sol / gpt-6.2-astra
+model：deepseek-v4.1-flash          # 账号池默认 deepseek-flash；Codex 写码填 gpt-6.2-sol / gpt-6.3-astra
 reasoning：low                     # off | low | high | max（DSH 工具循环 low，Codex 默认 high/xhigh）
 review：
   r1_required：true
   r2_plan_required：true
   r2_diff_required：true
   r2_drafter_id：codex/gpt-6.2-sol#<thread> # Codex 为作者时改为 deepseek/deepseek-v4.1-flash#<sess>
-  r2_signer_id：google/gemini-4-neon-medium#<sess> # G1: gemini-4-hydrogen-high; G2: gemini-4-neon-medium; G3: gemini-4-carbon-high（备选 neon-xhigh，非 Codex、非作者）
+  r2_signer_id：google/gemini-4-neon-medium#<sess> # G1: gemini-helium-high; G2: gemini-4-neon-medium; G3: gemini-4-carbon-high（备选 neon-xhigh，非 Codex、非作者）
   signer_policy：non-codex, non-author, independent-read
 备注：<可选上下文；不要贴大段源码，DSH 会自己读文件>
 

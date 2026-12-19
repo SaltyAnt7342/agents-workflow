@@ -270,3 +270,128 @@ test('MCP servers list updated schemas with semantic roles and Carbon support', 
     assert.ok(props.role, `${server} should expose semantic role parameter`);
   }
 });
+
+test('Helium (unversioned modelId) supersedes Hydrogen precursor for fast-execution roles and Markdown sync', async () => {
+  const heliumRpc = {
+    clientModelConfigs: [
+      {
+        label: 'Gemini Neon (High)',
+        modelId: 'gemini-4-neon-high',
+        tagTitle: 'New',
+        tagDescription: 'For most deep reasoning and complex problems',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Gemini Neon (Medium)',
+        modelId: 'gemini-4-neon-medium',
+        tagTitle: 'New',
+        tagDescription: 'For most deep reasoning and complex problems',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Gemini Carbon (High)',
+        modelId: 'gemini-4-carbon-high',
+        tagDescription: 'For your hardest, long-horizon tasks',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Gemini Helium (High)',
+        modelId: 'gemini-helium-high',
+        tagTitle: 'New',
+        tagDescription: 'For speed and efficiency in execution tasks',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Gemini Helium (XHigh)',
+        modelId: 'gemini-helium-xhigh',
+        tagTitle: 'New',
+        tagDescription: 'For speed and efficiency in execution tasks',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Gemini Hydrogen (High)',
+        modelId: 'gemini-4-hydrogen-high',
+        tagDescription: 'The precursor to Helium for speed and efficiency',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Orchestrator (Neon)',
+        modelId: 'gemini-pro-orchestrator-neon',
+        tagTitle: 'New',
+        tagDescription: 'Neon that may offload routine steps to Helium. Same Neon-level quality, fewer tokens used.',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+      {
+        label: 'Orchestrator (Carbon)',
+        modelId: 'gemini-pro-orchestrator',
+        tagTitle: 'New',
+        tagDescription: 'Carbon that may offload routine steps to Helium. Same Carbon-level quality, fewer tokens used.',
+        quotaInfo: { remainingFraction: 0.5 },
+      },
+    ],
+    clientModelSorts: [
+      {
+        name: 'Recommended',
+        groups: [
+          {
+            modelLabels: [
+              'Gemini Neon (High)',
+              'Gemini Carbon (High)',
+              'Gemini Helium (High)',
+              'Gemini Hydrogen (High)',
+              'Orchestrator (Neon)',
+              'Orchestrator (Carbon)',
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const catalog = parseAntigravityCatalog(heliumRpc);
+  assert.equal(resolveAntigravitySelection({ model: 'helium', catalog }).model, 'gemini-helium-high');
+  assert.equal(resolveAntigravitySelection({ model: 'helium-xhigh', catalog }).model, 'gemini-helium-xhigh');
+  assert.equal(resolveAntigravitySelection({ role: 'g1-signer', catalog }).model, 'gemini-helium-high');
+  assert.equal(resolveAntigravitySelection({ role: 'decompose', catalog }).model, 'gemini-helium-high');
+  assert.equal(resolveAntigravitySelection({ role: 'auto', catalog }).model, 'gemini-helium-high');
+  // Explicit hydrogen remains callable
+  assert.equal(resolveAntigravitySelection({ model: 'hydrogen', catalog }).model, 'gemini-4-hydrogen-high');
+
+  // If Helium quota is exhausted, fallback picks healthy Hydrogen
+  const exhaustedRpc = structuredClone(heliumRpc);
+  exhaustedRpc.clientModelConfigs.find((m) => m.modelId === 'gemini-helium-high').quotaInfo.remainingFraction = 0;
+  exhaustedRpc.clientModelConfigs.find((m) => m.modelId === 'gemini-helium-xhigh').quotaInfo.remainingFraction = 0;
+  assert.equal(resolveAntigravitySelection({ role: 'g1-signer', catalog: parseAntigravityCatalog(exhaustedRpc) }).model, 'gemini-4-hydrogen-high');
+
+  // Future Gemini 5 Hydrogen still beats Helium when non-precursor
+  const futureRpc = structuredClone(heliumRpc);
+  futureRpc.clientModelConfigs.push({
+    label: 'Gemini 5 Hydrogen (High)',
+    modelId: 'gemini-5-hydrogen-high',
+    tagTitle: 'New',
+    tagDescription: 'For speed and efficiency in execution tasks',
+    quotaInfo: { remainingFraction: 1 },
+  });
+  assert.equal(resolveAntigravitySelection({ role: 'g1-signer', catalog: parseAntigravityCatalog(futureRpc) }).model, 'gemini-5-hydrogen-high');
+
+  // Offline fallbacks default to Helium and GPT-6.3-Astra
+  assert.equal(resolveAntigravitySelection({ role: 'g1-signer', catalog: null }).model, 'gemini-helium-high');
+  assert.equal(resolveCodexSelection({ role: 'arbiter', catalog: { source: 'fallback', models: [] } }).model, 'gpt-6.3-astra');
+
+  // Markdown sync reflects Helium offload and lists precursor
+  const ws = path.join(tempDir, 'ws-helium');
+  mkdirSync(path.join(ws, '.tasks'), { recursive: true });
+  await syncModels({
+    apply: true,
+    workspaceRoot: ws,
+    antigravityRaw: heliumRpc,
+    codexCachePath: path.join(tempDir, 'nonexistent-codex.json'),
+    dshPatchPath: path.join(tempDir, 'nonexistent-dsh.yml'),
+    syncDshPatch: false,
+  });
+  const md = readFileSync(path.join(ws, '.tasks', 'MODEL_ROUTING.md'), 'utf8');
+  assert.ok(md.includes('gemini-helium-high'));
+  assert.ok(md.includes('Helium 分流'));
+  assert.ok(!md.includes('Hydrogen 分流'));
+  assert.ok(md.includes('已探测前代模型'));
+});

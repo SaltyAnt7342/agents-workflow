@@ -3,8 +3,8 @@
   "policy": "auto-role-routing",
   "roles": {
     "antigravity": {
-      "decompose": "gemini-4-hydrogen-high",
-      "g1Signer": "gemini-4-hydrogen-high",
+      "decompose": "gemini-helium-high",
+      "g1Signer": "gemini-helium-high",
       "g2Signer": "gemini-4-neon-medium",
       "g3Signer": "gemini-4-carbon-high",
       "orchestratorHard": "gemini-pro-orchestrator",
@@ -13,7 +13,7 @@
     "codex": {
       "codingAndReview": "gpt-6.2-sol",
       "codingReasoningEffort": "high",
-      "arbiter": "gpt-6.2-astra",
+      "arbiter": "gpt-6.3-astra",
       "arbiterReasoningEffort": "xhigh"
     },
     "dsh": {
@@ -23,14 +23,35 @@
       "longContext": "kimi-k3.1-pro"
     }
   },
-  "deprecations": [
+  "deprecations": [],
+  "precursors": [
     {
       "engine": "antigravity",
-      "modelId": "gemini-pro-orchestrator-argon",
-      "label": "Orchestrator (Argon)",
-      "tagTitle": "New",
-      "tagDescription": "Argon that may offload routine steps to Hydrogen. Same Argon-level quality, fewer tokens used.",
-      "replacement": "gemini-pro-orchestrator"
+      "modelId": "gemini-4-hydrogen-high",
+      "label": "Gemini Hydrogen (High)",
+      "tagDescription": "The precursor to Helium for speed and efficiency",
+      "preferredReplacement": "gemini-helium-high"
+    },
+    {
+      "engine": "antigravity",
+      "modelId": "gemini-4-hydrogen-xhigh",
+      "label": "Gemini Hydrogen (XHigh)",
+      "tagDescription": "The precursor to Helium for speed and efficiency",
+      "preferredReplacement": "gemini-helium-high"
+    },
+    {
+      "engine": "antigravity",
+      "modelId": "gemini-4-hydrogen-medium",
+      "label": "Gemini Hydrogen (Medium)",
+      "tagDescription": "The precursor to Helium for speed and efficiency",
+      "preferredReplacement": "gemini-helium-high"
+    },
+    {
+      "engine": "antigravity",
+      "modelId": "gemini-4-hydrogen-low",
+      "label": "Gemini Hydrogen (Low)",
+      "tagDescription": "The precursor to Helium for speed and efficiency",
+      "preferredReplacement": "gemini-helium-high"
     }
   ],
   "discovered": {
@@ -38,7 +59,7 @@
     "antigravityActive": [
       {
         "modelId": "gemini-4-neon-high",
-        "label": "Gemini 4 Neon (High)",
+        "label": "Gemini Neon (High)",
         "series": "neon",
         "capability": "deep-reasoning",
         "effort": "high",
@@ -46,7 +67,7 @@
       },
       {
         "modelId": "gemini-4-neon-xhigh",
-        "label": "Gemini 4 Neon (XHigh)",
+        "label": "Gemini Neon (XHigh)",
         "series": "neon",
         "capability": "deep-reasoning",
         "effort": "xhigh",
@@ -54,7 +75,7 @@
       },
       {
         "modelId": "gemini-4-neon-medium",
-        "label": "Gemini 4 Neon (Medium)",
+        "label": "Gemini Neon (Medium)",
         "series": "neon",
         "capability": "deep-reasoning",
         "effort": "medium",
@@ -62,7 +83,7 @@
       },
       {
         "modelId": "gemini-4-neon-low",
-        "label": "Gemini 4 Neon (Low)",
+        "label": "Gemini Neon (Low)",
         "series": "neon",
         "capability": "deep-reasoning",
         "effort": "low",
@@ -70,7 +91,7 @@
       },
       {
         "modelId": "gemini-4-carbon-medium",
-        "label": "Gemini 4 Carbon (Medium)",
+        "label": "Gemini Carbon (Medium)",
         "series": "carbon",
         "capability": "long-horizon",
         "effort": "medium",
@@ -78,7 +99,7 @@
       },
       {
         "modelId": "gemini-4-carbon-high",
-        "label": "Gemini 4 Carbon (High)",
+        "label": "Gemini Carbon (High)",
         "series": "carbon",
         "capability": "long-horizon",
         "effort": "high",
@@ -86,15 +107,47 @@
       },
       {
         "modelId": "gemini-4-carbon-low",
-        "label": "Gemini 4 Carbon (Low)",
+        "label": "Gemini Carbon (Low)",
         "series": "carbon",
         "capability": "long-horizon",
         "effort": "low",
         "isOrchestrator": false
       },
       {
+        "modelId": "gemini-helium-high",
+        "label": "Gemini Helium (High)",
+        "series": "helium",
+        "capability": "fast-execution",
+        "effort": "high",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-helium-xhigh",
+        "label": "Gemini Helium (XHigh)",
+        "series": "helium",
+        "capability": "fast-execution",
+        "effort": "xhigh",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-helium-medium",
+        "label": "Gemini Helium (Medium)",
+        "series": "helium",
+        "capability": "fast-execution",
+        "effort": "medium",
+        "isOrchestrator": false
+      },
+      {
+        "modelId": "gemini-helium-low",
+        "label": "Gemini Helium (Low)",
+        "series": "helium",
+        "capability": "fast-execution",
+        "effort": "low",
+        "isOrchestrator": false
+      },
+      {
         "modelId": "gemini-4-hydrogen-high",
-        "label": "Gemini 4 Hydrogen (High)",
+        "label": "Gemini Hydrogen (High)",
         "series": "hydrogen",
         "capability": "fast-execution",
         "effort": "high",
@@ -102,7 +155,7 @@
       },
       {
         "modelId": "gemini-4-hydrogen-xhigh",
-        "label": "Gemini 4 Hydrogen (XHigh)",
+        "label": "Gemini Hydrogen (XHigh)",
         "series": "hydrogen",
         "capability": "fast-execution",
         "effort": "xhigh",
@@ -110,7 +163,7 @@
       },
       {
         "modelId": "gemini-4-hydrogen-medium",
-        "label": "Gemini 4 Hydrogen (Medium)",
+        "label": "Gemini Hydrogen (Medium)",
         "series": "hydrogen",
         "capability": "fast-execution",
         "effort": "medium",
@@ -118,7 +171,7 @@
       },
       {
         "modelId": "gemini-4-hydrogen-low",
-        "label": "Gemini 4 Hydrogen (Low)",
+        "label": "Gemini Hydrogen (Low)",
         "series": "hydrogen",
         "capability": "fast-execution",
         "effort": "low",
@@ -144,17 +197,18 @@
     "codexSource": "models_cache.json",
     "codexTopModels": [
       {
-        "slug": "gpt-6.2-sol",
-        "displayName": "GPT-6.2-Sol",
+        "slug": "gpt-6.3-astra",
+        "displayName": "GPT-6.3-Astra",
         "priority": 1,
-        "lineage": "sol",
+        "lineage": "astra",
         "supportedReasoningLevels": [
           "low",
           "medium",
           "high",
           "xhigh",
           "max",
-          "ultra"
+          "ultra",
+          "persistent"
         ]
       },
       {
@@ -172,9 +226,23 @@
         ]
       },
       {
+        "slug": "gpt-6.2-sol",
+        "displayName": "GPT-6.2-Sol",
+        "priority": 3,
+        "lineage": "sol",
+        "supportedReasoningLevels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ]
+      },
+      {
         "slug": "gpt-6.1-terra",
         "displayName": "GPT-6.1 Terra",
-        "priority": 3,
+        "priority": 5,
         "lineage": "terra",
         "supportedReasoningLevels": [
           "low",
@@ -188,7 +256,7 @@
       {
         "slug": "gpt-6.1-sol",
         "displayName": "GPT-6.1-Sol",
-        "priority": 5,
+        "priority": 6,
         "lineage": "sol",
         "supportedReasoningLevels": [
           "low",
@@ -202,22 +270,8 @@
       {
         "slug": "gpt-6-astra",
         "displayName": "GPT-6-Astra",
-        "priority": 6,
-        "lineage": "astra",
-        "supportedReasoningLevels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "ultra"
-        ]
-      },
-      {
-        "slug": "gpt-6-sol",
-        "displayName": "GPT-6-Sol",
         "priority": 7,
-        "lineage": "sol",
+        "lineage": "astra",
         "supportedReasoningLevels": [
           "low",
           "medium",

@@ -61,6 +61,19 @@ export function buildRoutingManifest({ antigravityCatalog, codexCatalog, dshInfo
     replacement: resolveAntigravitySelection({ model: m.modelId, catalog: antigravityCatalog }).model,
   }));
 
+  const precursors = (antigravityCatalog?.activeModels || [])
+    .filter((m) => m.isPrecursor)
+    .map((m) => ({
+      engine: 'antigravity',
+      modelId: m.modelId,
+      label: m.label,
+      tagDescription: m.tagDescription,
+      preferredReplacement: resolveAntigravitySelection({
+        role: m.capability === 'fast-execution' ? 'g1-signer' : m.capability === 'deep-reasoning' ? 'g2-signer' : 'g3-signer',
+        catalog: antigravityCatalog,
+      }).model,
+    }));
+
   const activeAntigravity = (antigravityCatalog?.activeModels || []).map((m) => ({
     modelId: m.modelId,
     label: m.label,
@@ -104,6 +117,7 @@ export function buildRoutingManifest({ antigravityCatalog, codexCatalog, dshInfo
       },
     },
     deprecations,
+    precursors,
     discovered: {
       antigravitySource: antigravityCatalog?.source || 'offline-baseline',
       antigravityActive: activeAntigravity,
@@ -115,6 +129,10 @@ export function buildRoutingManifest({ antigravityCatalog, codexCatalog, dshInfo
 
 export function renderRoutingMarkdown(manifest) {
   const r = manifest.roles;
+  const g1Active = (manifest.discovered?.antigravityActive || []).find((m) => m.modelId === r.antigravity.g1Signer);
+  const offloadName = g1Active?.series && g1Active.series !== 'other'
+    ? g1Active.series.charAt(0).toUpperCase() + g1Active.series.slice(1)
+    : r.antigravity.g1Signer;
   const lines = [
     '# 动态模型路由表（自动生成）',
     '',
@@ -126,8 +144,8 @@ export function renderRoutingMarkdown(manifest) {
     '| 协作角色 | 执行方 | 当前选用模型 | 说明 |',
     '| :--- | :--- | :--- | :--- |',
     `| 拆单 / 探索 / G1 签署 | Antigravity | \`${r.antigravity.g1Signer}\` | 极速高性价比执行档 |`,
-    `| 就地闭环（≤3 文件） | Antigravity | \`${r.antigravity.orchestratorLocalClosure}\` | Neon 主脑 + Hydrogen 分流 |`,
-    `| 复杂长程就地编排 | Antigravity | \`${r.antigravity.orchestratorHard}\` | Carbon 主脑 + Hydrogen 分流 |`,
+    `| 就地闭环（≤3 文件） | Antigravity | \`${r.antigravity.orchestratorLocalClosure}\` | Neon 主脑 + ${offloadName} 分流 |`,
+    `| 复杂长程就地编排 | Antigravity | \`${r.antigravity.orchestratorHard}\` | Carbon 主脑 + ${offloadName} 分流 |`,
     `| G2 签署 / 深推理 | Antigravity | \`${r.antigravity.g2Signer}\` | Deep reasoning 平衡档 |`,
     `| G3 高危终审 / 架构仲裁 | Antigravity | \`${r.antigravity.g3Signer}\` | Long-horizon 顶配（替代 Argon） |`,
     `| 高吞吐编码 / 门禁 / 扇出 | DSH | \`${r.dsh.throughputCanonical}\`（\`${r.dsh.throughput}\`） | \`${r.dsh.provider}\` 账号池 |`,
@@ -142,6 +160,15 @@ export function renderRoutingMarkdown(manifest) {
     lines.push('| :--- | :--- | :--- |');
     for (const d of manifest.deprecations) {
       lines.push(`| \`${d.modelId}\` | ${d.tagTitle || 'Deprecated'}${d.tagDescription ? `（${d.tagDescription}）` : ''} | \`${d.replacement}\` |`);
+    }
+  }
+
+  if (manifest.precursors?.length > 0) {
+    lines.push('', '## 已探测前代模型（自动让位于继任型号）', '');
+    lines.push('| 前代模型 | 状态提示 | 默认路由选用 |');
+    lines.push('| :--- | :--- | :--- |');
+    for (const p of manifest.precursors) {
+      lines.push(`| \`${p.modelId}\` | ${p.tagDescription || 'Precursor'} | \`${p.preferredReplacement}\` |`);
     }
   }
 

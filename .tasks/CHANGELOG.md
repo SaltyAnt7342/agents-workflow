@@ -5,6 +5,30 @@
 
 ---
 
+## 2026-12-19 · v2.2.4 · PATCH（Gemini Helium 接入、前代型号自动让位与 GPT-6.3-Astra 同步）
+
+**状态：** 已落地（非破坏性路由升级与模型识别修复）
+**性质：** PATCH（不改变 V2.1 预算/身份与 V2.2 R0/R1/R2 闸门机制，升级快速执行与仲裁模型）
+**背景：**
+1. Google 发布 **Gemini Helium**（`gemini-helium-low/medium/high/xhigh`，不含版本号），实时 `GetCascadeModelConfigData` 已将 `gemini-4-hydrogen-*` 标为 `The precursor to Helium for speed and efficiency`，并把 `Orchestrator (Neon)` / `Orchestrator (Carbon)` 描述更新为分流至 Helium；`Orchestrator (Argon)` 已从实时列表下线。
+2. 原 `model-router.mjs` 正则要求 `gemini-<version>-<series>-<effort>` 格式，且无版本号模型代际号回落为 `0`，导致动态同步无法将 `g1-signer` / `decompose` / `auto` 从 `gemini-4-hydrogen-high`（代际 4）切换至 `gemini-helium-high`（代际 0）。
+3. OpenAI/Codex 本地模型缓存 `~/.codex/models_cache.json` 中 **`gpt-6.3-astra`** 已上线（`priority: 1`），最新可见 Sol 仍为 `gpt-6.2-sol`（无 `6.3-sol`）。
+
+### 变更内容
+- **Helium 识别与前代让位（`model-router.mjs` + `sync-models.mjs`）**：
+  - 兼容无版本号 `gemini-<series>-<effort>` 模型 ID 解析，补充 `helium` / `helium-{low,medium,high,xhigh}` 基准别名，保留 `hydrogen*` 显式调用。
+  - 新增 `isPrecursorAntigravityEntry()` 识别 `precursor/predecessor to <X>` 标记；排序时在配额健康前提下让非前代模型优先，并给无版本号 `helium` 设置默认代际 `4.5`（不阻挡未来 `gemini-5-*` 自动晋级）。
+  - `DEFAULT_ANTIGRAVITY_MODEL` 与快速执行角色离线兜底切至 `gemini-helium-high`；Codex `arbiter` 离线兜底切至 `gpt-6.3-astra`。
+  - `MODEL_ROUTING.md` 的 Orchestrator 分流说明改为动态跟随 `g1Signer` 系列名（当前显示 `Helium 分流`），并新增「已探测前代模型」段落。
+- **文档与规范同步**：更新 `dsh-dispatch/SKILL.md`、`antigravity-bridge/README.md`、`TEMPLATE.md`、`DISPATCH_SPEC_V2_2.md` 中的快速执行模型（Helium）与 Codex 仲裁/高难模型（`gpt-6.3-astra`）。
+
+### 关联文件
+- `antigravity-bridge/{model-router,sync-models,model-router.test,lib,antigravity-mcp-server,antigravity-dispatch}.mjs`
+- `antigravity-bridge/README.md`、`.agents/skills/dsh-dispatch/SKILL.md`
+- `.tasks/{DISPATCH_SPEC_V2_2,TEMPLATE,CHANGELOG,MODEL_ROUTING}.md`、`.tasks/MODEL_ROUTING.json`
+
+---
+
 ## 2026-11-24 · v2.2.3 · PATCH（Gemini 4 Carbon 接入、Argon 退场替换与动态模型自适应路由）
 
 **状态：** 已落地（非破坏性路由增强与动态自更新机制）

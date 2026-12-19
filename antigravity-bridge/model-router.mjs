@@ -15,6 +15,11 @@ export const DEFAULT_MODEL_CATALOG_CACHE = path.resolve(BRIDGE_DIR, '..', '.task
 export const BUILTIN_ANTIGRAVITY_TIERS = new Set(['flash_lite', 'flash', 'pro']);
 
 export const BASELINE_ANTIGRAVITY_ALIASES = {
+  helium: 'gemini-helium-high',
+  'helium-low': 'gemini-helium-low',
+  'helium-medium': 'gemini-helium-medium',
+  'helium-high': 'gemini-helium-high',
+  'helium-xhigh': 'gemini-helium-xhigh',
   hydrogen: 'gemini-4-hydrogen-high',
   'hydrogen-low': 'gemini-4-hydrogen-low',
   'hydrogen-medium': 'gemini-4-hydrogen-medium',
@@ -84,14 +89,16 @@ function classifyCapabilities(modelId, label, tagDescription) {
     series = 'carbon';
   } else if (id.includes('neon') || lbl.includes('(neon)')) {
     series = 'neon';
-  } else if (id.includes('hydrogen') || lbl.includes('(hydrogen)')) {
+  } else if (id.includes('helium') || lbl.includes('helium')) {
+    series = 'helium';
+  } else if (id.includes('hydrogen') || lbl.includes('hydrogen')) {
     series = 'hydrogen';
   } else if (id.includes('argon') || lbl.includes('(argon)')) {
     series = 'argon';
   } else if (id.includes('3.8-flash')) {
     series = 'flash-legacy';
   } else if (!isColdBackup) {
-    const gm = /^gemini-[\d.]+-([a-z0-9]+)-(?:low|medium|high|xhigh)$/.exec(id);
+    const gm = /^gemini-(?:[\d.]+-)?([a-z0-9]+)-(?:low|medium|high|xhigh)$/.exec(id);
     if (gm) series = gm[1];
     else if (isOrchestrator) {
       const om = /\(([^)]+)\)/.exec(lbl);
@@ -106,13 +113,18 @@ function classifyCapabilities(modelId, label, tagDescription) {
     capability = 'long-horizon';
   } else if (desc.includes('deep reasoning') || desc.includes('complex problems') || series === 'neon') {
     capability = 'deep-reasoning';
-  } else if (desc.includes('speed') || desc.includes('efficiency') || series === 'hydrogen') {
+  } else if (desc.includes('speed') || desc.includes('efficiency') || series === 'helium' || series === 'hydrogen') {
     capability = 'fast-execution';
   } else if (series === 'argon') {
     capability = 'long-horizon';
   }
 
   return { isColdBackup, isOrchestrator, series, capability };
+}
+
+export function isPrecursorAntigravityEntry(entry) {
+  const tagDesc = String(entry?.tagDescription || '');
+  return /\b(?:precursor|predecessor)\s+to\s+\S+/i.test(tagDesc);
 }
 
 export function isDeprecatedAntigravityEntry(entry) {
@@ -142,8 +154,11 @@ export function parseAntigravityCatalog(raw) {
       const tagTitle = item.tagTitle ? String(item.tagTitle) : null;
       const tagDescription = item.tagDescription ? String(item.tagDescription) : null;
       const deprecated = isDeprecatedAntigravityEntry(item);
+      const isPrecursor = isPrecursorAntigravityEntry(item);
       const { isColdBackup, isOrchestrator, series, capability } = classifyCapabilities(modelId, label, tagDescription);
-      const generation = parseGeneration(label) || parseGeneration(modelId) || (series === 'carbon' || series === 'neon' || series === 'hydrogen' ? 4 : 0);
+      const parsedGen = parseGeneration(label) || parseGeneration(modelId);
+      const generation = parsedGen
+        || (series === 'helium' ? 4.5 : (series === 'carbon' || series === 'neon' || series === 'hydrogen' ? 4 : 0));
       const effort = parseEffort(modelId, label);
       const remainingFraction = typeof item?.quotaInfo?.remainingFraction === 'number'
         ? item.quotaInfo.remainingFraction
@@ -158,6 +173,7 @@ export function parseAntigravityCatalog(raw) {
         tagTitle,
         tagDescription,
         deprecated,
+        isPrecursor,
         isColdBackup,
         isOrchestrator,
         series,
@@ -213,6 +229,9 @@ function rankAntigravityCandidates(candidates, preferredEfforts = ['high', 'xhig
     const qa = a.remainingFraction > 0 ? 1 : 0;
     const qb = b.remainingFraction > 0 ? 1 : 0;
     if (qa !== qb) return qb - qa;
+    const pa = a.isPrecursor ? 1 : 0;
+    const pb = b.isPrecursor ? 1 : 0;
+    if (pa !== pb) return pa - pb;
     if (a.generation !== b.generation) return b.generation - a.generation;
     const ea = effortIndex(a.effort);
     const eb = effortIndex(b.effort);
@@ -227,12 +246,12 @@ function selectAntigravityByRole(role, catalog) {
 
   if (active.length === 0) {
     const staticFallback = {
-      'g1-signer': 'gemini-4-hydrogen-high',
-      decompose: 'gemini-4-hydrogen-high',
-      explore: 'gemini-4-hydrogen-high',
-      fast: 'gemini-4-hydrogen-high',
-      auto: 'gemini-4-hydrogen-high',
-      default: 'gemini-4-hydrogen-high',
+      'g1-signer': 'gemini-helium-high',
+      decompose: 'gemini-helium-high',
+      explore: 'gemini-helium-high',
+      fast: 'gemini-helium-high',
+      auto: 'gemini-helium-high',
+      default: 'gemini-helium-high',
       'g2-signer': 'gemini-4-neon-medium',
       'deep-reasoning': 'gemini-4-neon-medium',
       'g3-signer': 'gemini-4-carbon-high',
@@ -245,7 +264,7 @@ function selectAntigravityByRole(role, catalog) {
       'orchestrator-neon': 'gemini-pro-orchestrator-neon',
       'local-closure': 'gemini-pro-orchestrator-neon',
     };
-    const modelId = staticFallback[normalizedRole] || 'gemini-4-hydrogen-high';
+    const modelId = staticFallback[normalizedRole] || 'gemini-helium-high';
     return { model: modelId, reason: `offline baseline fallback for role "${normalizedRole}"` };
   }
 
@@ -473,7 +492,7 @@ export function resolveCodexSelection({
   const topAstra = visible.find((m) => m.lineage === 'astra') || visible[0];
 
   const defaultCoding = topSol?.slug || 'gpt-6.2-sol';
-  const defaultArbiter = topAstra?.slug || 'gpt-6.2-astra';
+  const defaultArbiter = topAstra?.slug || 'gpt-6.3-astra';
 
   const rawModel = typeof model === 'string' ? model.trim() : '';
   const normalizedRole = String(role || '').trim().toLowerCase();

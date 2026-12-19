@@ -67,7 +67,7 @@ export ANTIGRAVITY_CSRF_TOKEN=<language_server 的 --csrf_token>
 本机已经写入（并保留了 `.bak.*` 备份），DSH 会在配置变化后热加载；重启后同样生效。
 
 模型侧看到的工具名是 `mcp__antigravity__antigravity_task`，参数：
-`prompt` / `model`（默认 `gemini-4-hydrogen-high`，支持 `auto` 与简写 `hydrogen`、`hydrogen-xhigh`、`neon`、`neon-medium`、`neon-high`、`neon-xhigh`、`carbon`、`carbon-medium`、`carbon-low`、`orchestrator` / `orchestrator-carbon`（`gemini-pro-orchestrator`）、`orchestrator-neon`（`gemini-pro-orchestrator-neon`）、`flash_lite`、`flash`、`pro` 或任意完整 `model_id`；`argon*` 与 `orchestrator-argon` 已自动映射并迁移至 Carbon；内置 Claude `opus`/`sonnet` 仅作人工特批冷备）/ `role`（语义角色：`g1-signer`、`g2-signer`、`g3-signer`、`orchestrator`、`orchestrator-neon`、`arch-review`、`arbiter` 等）/ `exact` / `title` / `timeout_seconds`。
+`prompt` / `model`（默认 `gemini-helium-high`，支持 `auto` 与简写 `helium`、`helium-xhigh`、`hydrogen`（前代备选）、`hydrogen-xhigh`、`neon`、`neon-medium`、`neon-high`、`neon-xhigh`、`carbon`、`carbon-medium`、`carbon-low`、`orchestrator` / `orchestrator-carbon`（`gemini-pro-orchestrator`）、`orchestrator-neon`（`gemini-pro-orchestrator-neon`）、`flash_lite`、`flash`、`pro` 或任意完整 `model_id`；`argon*` 与 `orchestrator-argon` 已自动映射并迁移至 Carbon；内置 Claude `opus`/`sonnet` 仅作人工特批冷备）/ `role`（语义角色：`g1-signer`、`g2-signer`、`g3-signer`、`orchestrator`、`orchestrator-neon`、`arch-review`、`arbiter` 等）/ `exact` / `title` / `timeout_seconds`。
 
 ## B. Antigravity → DSH
 
@@ -148,7 +148,7 @@ Codex CLI 随 ChatGPT.app 分发，**不在 PATH 上**：
   `CODEX_SANDBOX` 可覆盖默认权限，`--sandbox=danger-full-access` 可显式使用已授权的完全访问；
   `--write` 切 `workspace-write`，`--reasoning=high|xhigh` 控推理深度，`--json` 输出 thread id 与用量，`--resume=<id|last>` 续跑。
 - **Antigravity 侧**：MCP 工具 `codex_task`，已注册在 `~/.gemini/config/mcp_config.json`；
-  `model` 默认 `gpt-6.2-sol`（支持 `gpt-6.2-astra`），`reasoning_effort` 默认 `high`。
+  `model` 默认 `gpt-6.2-sol`（支持 `gpt-6.3-astra`），`reasoning_effort` 默认 `high`。
   本机按用户授权在该 server 的 `env` 中设置了 `CODEX_SANDBOX=danger-full-access`；
   每次调用仍可用 `sandbox=read-only|workspace-write|danger-full-access` 覆盖。
 
@@ -177,7 +177,7 @@ Codex CLI 随 ChatGPT.app 分发，**不在 PATH 上**：
 
 ```bash
 node antigravity-bridge/codex-dispatch.mjs --reasoning=high --json "review src/auth.ts and list real bugs"
-node antigravity-bridge/codex-dispatch.mjs --model=gpt-6.2-astra --reasoning=xhigh --read-only "minimal repro: ..."
+node antigravity-bridge/codex-dispatch.mjs --model=gpt-6.3-astra --reasoning=xhigh --read-only "minimal repro: ..."
 node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/to/repo "implement X and run the tests"
 ```
 

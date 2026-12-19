@@ -538,14 +538,14 @@ r2_drafter_id: codex/gpt-6.2-sol#thread-7f3a
 r2_signer_id: google/gemini-4-neon-medium#sess-91c2
 ```
 
-#### 7.5.1.1 标准模型路由与配额保护矩阵（2026-11-24 v2.2.3 修订）
+#### 7.5.1.1 标准模型路由与配额保护矩阵（2026-12-19 v2.2.4 修订）
 
-为保护 Antigravity 内置稀缺周配额（内置 Claude/GPT 仅作人工点名特批冷备，不入常规轮转；`Gemini 4 Carbon` 正式开放并取代将于 2026-11-30 退场的 `Argon` 承担 G3 签署与长程高危终审，`Gemini 4 Neon` 承担 G2 签署与 `xhigh` 备选），常规任务按以下两条 M4 互斥路径路由（具体现役 model_id 由 `antigravity-bridge/sync-models.mjs` 依据实时目录自动维护于 `.tasks/MODEL_ROUTING.{json,md}`）：
+为保护 Antigravity 内置稀缺周配额（内置 Claude/GPT 仅作人工点名特批冷备，不入常规轮转；`Gemini Helium` 取代标为前代的 `Hydrogen` 承担 G1 签署与快速执行；`Gemini 4 Carbon` 承担 G3 签署与长程高危终审，`Gemini 4 Neon` 承担 G2 签署与 `xhigh` 备选；Codex 仲裁档同步升级至 `gpt-6.3-astra`），常规任务按以下两条 M4 互斥路径路由（具体现役 model_id 由 `antigravity-bridge/sync-models.mjs` 依据实时目录自动维护于 `.tasks/MODEL_ROUTING.{json,md}`）：
 
 | 路由路径 | Author（写代码） | R1 评审 & R2 Drafter | R2 Signer（非 Codex、非作者） |
 | :--- | :--- | :--- | :--- |
-| **路径 A：DSH 写代码**（广度/批量/常规） | `deepseek/deepseek-v4.1-flash` | `codex/gpt-6.2-sol` 或 `codex/gpt-6.2-astra`（`reasoning_effort: high/xhigh`，`role="review"`） | G1：`google/gemini-4-hydrogen-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
-| **路径 B：Codex 写代码**（核心/深水重构，触发 §7.5.4 例外） | `codex/gpt-6.2-sol` 或 `codex/gpt-6.2-astra`（`reasoning_effort: high/xhigh`，`role="coding"`） | `deepseek/deepseek-v4.1-flash`（`reasoning: high`，并代跑确定性门禁） | G1：`google/gemini-4-hydrogen-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
+| **路径 A：DSH 写代码**（广度/批量/常规） | `deepseek/deepseek-v4.1-flash` | `codex/gpt-6.2-sol` 或 `codex/gpt-6.3-astra`（`reasoning_effort: high/xhigh`，`role="review"`） | G1：`google/gemini-helium-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
+| **路径 B：Codex 写代码**（核心/深水重构，触发 §7.5.4 例外） | `codex/gpt-6.2-sol` 或 `codex/gpt-6.3-astra`（`reasoning_effort: high/xhigh`，`role="coding"`） | `deepseek/deepseek-v4.1-flash`（`reasoning: high`，并代跑确定性门禁） | G1：`google/gemini-helium-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
 
 #### 7.5.2 硬约束
 

@@ -28,7 +28,7 @@ for (const arg of argv) {
 
 const prompt = words.join(' ').trim();
 if (!prompt) {
-  console.error('usage: node antigravity-dispatch.mjs [--role=g1-signer|g2-signer|g3-signer|orchestrator|orchestrator-neon|auto] [--model=auto|hydrogen|neon|carbon|orchestrator|orchestrator-neon|flash_lite|flash|pro|<model_id>] [--exact] [--title=T] [--timeout=SECONDS] [--json] <prompt>');
+  console.error('usage: node antigravity-dispatch.mjs [--role=g1-signer|g2-signer|g3-signer|orchestrator|orchestrator-neon|auto] [--model=auto|helium|hydrogen|neon|carbon|orchestrator|orchestrator-neon|flash_lite|flash|pro|<model_id>] [--exact] [--title=T] [--timeout=SECONDS] [--json] <prompt>');
   process.exit(2);
 }
 
