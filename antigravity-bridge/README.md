@@ -231,3 +231,16 @@ node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/
 `scripts/dispatch-maintain.sh why task-<id>` 只读查看一单的执行轮次、问答与签署原因。超时加 60 秒后仍无结果，`status` 和 `why` 显示 `result_unknown`，`check` 报异常。原执行仍可以交回结果，此时不会重新派单。明确标记的 `dispatch-ask` 若只有可确认的格式错误，桥会尝试一次机械修复并保存原回执片段。解析仍有歧义时记录为 `blocked`，方便核查现场。
 
 终审记录沿用前置审批里的作者 ID。执行结束后由签署方独立复核 `R2-DIFF`。暂存已复核的文件，在派单仓库运行 `scripts/dispatch-maintain.sh commit task-<id> -m "提交说明"`。此入口验证签署和暂存树，直接记录已验证的树，适用于试点普通单父提交。它不会调用 Git 的提交钩子；如项目依赖提交钩子，请继续使用项目原有提交入口并在 CI 接门禁。试点尚未接管普通 `git commit`。
+
+## 飞书双向网关（Phase 1：私聊只读分诊与卡片交互）
+
+在无需公网IP的前提下，通过本机`lark-cli`长连接从飞书接收私聊指令、自动分诊调用只读沙箱（DSH/Codex/Antigravity），并把结果原地刷新回飞书交互卡片：
+
+- **自检配置**：`node antigravity-bridge/feishu-gateway.mjs --check`
+- **启动网关**：`npm run feishu-gateway`（或 `node antigravity-bridge/feishu-gateway.mjs`）
+- **可选配置**（`$HOME/.agents-workflow/feishu-gateway.json`，不入库）：
+  - `ownerOpenIds`：允许下达指令的飞书`open_id`白名单（默认自动读取`lark-cli auth status`的当前用户）
+  - `allowedChatIds`：默认`[]`（仅限私聊，群聊默认拒绝）
+  - `workspaces`：仓库别名映射，例如`{ "my-app": { "path": "/path/to/repo" } }`（Phase 1强制锁定为只读沙箱）
+- **指令格式**：私聊直接发送问题即可；支持可选前缀`@repo:<别名>`、`@engine:dsh|codex|antigravity`、`@mode:ask|review`。
+- **卡片交互与兜底**：若飞书开发者后台已订阅`card.action.trigger`，可直接点击卡片按钮选择；若尚未订阅，网关会自动保持纯文本兜底模式，在私聊直接回复选项数字（如`1`、`2`）或`取消`即可继续。

@@ -11,6 +11,7 @@
   "scripts": {
     "test": "node --test antigravity-bridge/*.test.mjs",
     "verify": "sh antigravity-bridge/verify.sh",
-    "sync-models": "node antigravity-bridge/sync-models.mjs --apply"
+    "sync-models": "node antigravity-bridge/sync-models.mjs --apply",
+    "feishu-gateway": "node antigravity-bridge/feishu-gateway.mjs"
   }
 }

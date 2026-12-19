@@ -123,7 +123,7 @@ const askInstruction = '\n\nIf a human decision is needed, stop work and end the
   + '~~~dispatch-ask\n{"question":"Your question","options":["First option","Second option"]}\n~~~\n'
   + 'Do not call the SDK interactive question tool. A receipt asks for a decision and does not grant approval.';
 
-function parseAsk(answer) {
+export function parseAsk(answer) {
   const backticks = String.fromCharCode(96).repeat(3);
   const lines = answer.trimEnd().split(/\r?\n/);
   const isTag = (line) => line.trimEnd() === backticks + 'dispatch-ask' || line.trimEnd() === '~~~dispatch-ask';
