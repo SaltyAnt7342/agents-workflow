@@ -237,7 +237,10 @@ node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/
 在无需公网IP的前提下，通过本机`lark-cli`长连接从飞书接收私聊指令、自动分诊调用只读沙箱（DSH/Codex/Antigravity），并把结果原地刷新回飞书交互卡片：
 
 - **自检配置**：`node antigravity-bridge/feishu-gateway.mjs --check`
-- **启动网关**：`npm run feishu-gateway`（或 `node antigravity-bridge/feishu-gateway.mjs`）
+- **前台启动**：`npm run feishu-gateway`（或 `node antigravity-bridge/feishu-gateway.mjs`）
+- **macOS后台常驻（开机自启+掉线自动拉起）**：
+  - 安装并启动：`scripts/feishu-service.sh install`
+  - 日常管理：`scripts/feishu-service.sh status|logs|restart|stop|uninstall`
 - **可选配置**（`$HOME/.agents-workflow/feishu-gateway.json`，不入库）：
   - `ownerOpenIds`：允许下达指令的飞书`open_id`白名单（默认自动读取`lark-cli auth status`的当前用户）
   - `allowedChatIds`：默认`[]`（仅限私聊，群聊默认拒绝）

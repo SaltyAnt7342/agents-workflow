@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
 import { renderFinalCard } from './feishu-card.mjs';
 import {
@@ -306,4 +308,14 @@ test('card TTL expiration rejects stale clicks and oversized final card stays un
     summary: 'x'.repeat(40_000),
   });
   assert.ok(Buffer.byteLength(JSON.stringify(big), 'utf8') <= 24 * 1024);
+});
+
+test('feishu-service.sh print-plist emits valid launchd config with PATH and KeepAlive', () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const serviceSh = path.resolve(here, '..', 'scripts', 'feishu-service.sh');
+  const plist = execFileSync('bash', [serviceSh, 'print-plist'], { encoding: 'utf8' });
+  assert.match(plist, /<key>Label<\/key>\s*<string>com\.agents-workflow\.feishu-gateway<\/string>/);
+  assert.match(plist, /feishu-gateway\.mjs/);
+  assert.match(plist, /<key>SuccessfulExit<\/key>\s*<false\/>/);
+  assert.match(plist, /\.local\/bin/);
 });

@@ -884,12 +884,15 @@ async function main() {
       onEvent: (ev) => gateway.handleIncomingMessage(ev),
       signal: ac.signal,
     }),
-    startConsumerLoop({
-      larkBin,
-      eventKey: 'card.action.trigger',
-      onEvent: (ev) => gateway.handleCardTriggerEvent(ev),
-      signal: ac.signal,
-    }),
+    // Stagger second consumer so the first consumer initializes the local lark-cli bus & DPoP cache cleanly.
+    wait(2000, undefined, { signal: ac.signal })
+      .then(() => startConsumerLoop({
+        larkBin,
+        eventKey: 'card.action.trigger',
+        onEvent: (ev) => gateway.handleCardTriggerEvent(ev),
+        signal: ac.signal,
+      }))
+      .catch(() => {}),
   ]);
 }
 
