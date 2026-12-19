@@ -232,9 +232,9 @@ node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/
 
 终审记录沿用前置审批里的作者 ID。执行结束后由签署方独立复核 `R2-DIFF`。暂存已复核的文件，在派单仓库运行 `scripts/dispatch-maintain.sh commit task-<id> -m "提交说明"`。此入口验证签署和暂存树，直接记录已验证的树，适用于试点普通单父提交。它不会调用 Git 的提交钩子；如项目依赖提交钩子，请继续使用项目原有提交入口并在 CI 接门禁。试点尚未接管普通 `git commit`。
 
-## 飞书双向网关（Phase 1：私聊只读分诊与卡片交互）
+## 飞书双向网关（私聊调度、Phase 2隔离写与定时值班）
 
-在无需公网IP的前提下，通过本机`lark-cli`长连接从飞书接收私聊指令、自动分诊调用只读沙箱（DSH/Codex/Antigravity），并把结果原地刷新回飞书交互卡片：
+在无需公网IP的前提下，通过本机`lark-cli`长连接从飞书接收私聊指令、自动分诊协同Antigravity/DSH/Codex，并把结果与用量刷新回飞书交互卡片：
 
 - **自检配置**：`node antigravity-bridge/feishu-gateway.mjs --check`
 - **前台启动**：`npm run feishu-gateway`（或 `node antigravity-bridge/feishu-gateway.mjs`）
@@ -244,9 +244,14 @@ node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/
 - **可选配置**（`$HOME/.agents-workflow/feishu-gateway.json`，不入库）：
   - `ownerOpenIds`：允许下达指令的飞书`open_id`白名单（默认自动读取`lark-cli auth status`的当前用户）
   - `allowedChatIds`：默认`[]`（仅限私聊，群聊默认拒绝）
-  - `workspaces`：仓库别名映射，例如`{ "my-app": { "path": "/path/to/repo" } }`（Phase 1强制锁定为只读沙箱）
+  - `workspaces`：仓库别名映射，例如`{ "my-app": { "path": "/path/to/repo", "allowWrite": true } }`（常规对话默认只读；写操作必须走`@write`隔离分支与飞书确认卡）
   - `triageEngine`：默认分诊引擎（`antigravity` / `dsh` / `codex`）
+  - `schedules`：定时巡检列表（`[{ "id": "daily-brief", "cron": "0 9 * * *", "workspace": "default", "prompt": "..." }]`）
 - **默认引擎选型**：Antigravity使用`gemini-helium-high`（`auto` + `decompose`），Codex使用`gpt-6.3-astra`（`high`），DSH使用`deepseek-flash`（`high`）。
-- **指令格式**：私聊直接发送问题即可；支持可选前缀`@repo:<别名>`、`@engine:dsh|codex|antigravity`、`@model:<型号>`（未写`@engine:`时按型号名自动识别引擎）、`@mode:ask|review`与`/new`（或`@new`清空上下文新开对话）。
+- **指令格式**：私聊直接发送问题即可；支持可选前缀：
+  - `@repo:<别名>`、`@engine:dsh|codex|antigravity`、`@model:<型号>`（未写`@engine:`时按型号名自动识别引擎）、`@mode:ask|review|code`
+  - `@write`（等同`@mode:code`）：创建独立`git worktree`（`feishu/<taskId>`分支），后台完成`R2-PLAN`独立评审后向飞书发**1张**写授权确认卡；执行后跑验收命令并由独立签署方完成`R2-DIFF`验签，再提供隔离分支提交确认（不碰主分支、不自动`push`）。
+  - `@later:30m <任务>`：预约延后执行/复查；或`/new`（`@new`）清空上下文新开对话。
+- **限流冷却与用量账单**：捕获`429` / `usage_limit_reached`后自动记录`limitedUntil`冷却期拦截重复打爆配额；每张完成卡附带本轮与当日Token/轮次统计。
 - **上下文续聊**：同一私聊窗口下同一引擎/工作区/型号默认自动接续上一轮会话（Antigravity通过`agentapi send-message`续接，DSH/Codex通过`sessionId`/`threadId`续接；若旧会话失效则自动新开）。
 - **卡片交互与兜底**：若飞书开发者后台已订阅`card.action.trigger`，可直接点击卡片按钮选择；若尚未订阅，网关会自动保持纯文本兜底模式，在私聊直接回复选项数字（如`1`、`2`）或`取消`即可继续。

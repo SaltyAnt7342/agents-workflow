@@ -17,6 +17,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCodex } from './codex-lib.mjs';
 import { renderClarifyCard, renderFinalCard, renderStatusCard } from './feishu-card.mjs';
 import { FeishuStateStore, loadGatewayConfig } from './feishu-gateway-state.mjs';
+import {
+  FeishuOpsTracker,
+  detectRateLimit,
+  parseDelaySpec,
+  parseLaterBlock,
+} from './feishu-scheduler.mjs';
+import {
+  cleanupTaskWorktree,
+  commitIsolatedWorktreeTask,
+  executeFormalWriteTurn,
+  prepareWriteTask,
+} from './feishu-write-workflow.mjs';
 import { parseAsk } from './formal-dispatch.mjs';
 import { dispatchTask as dispatchAntigravity } from './lib.mjs';
 import { DshSdkClient } from './sdk-client.mjs';
@@ -99,11 +111,24 @@ export function parseDirective(rawText) {
   let mode = null;
   let model = null;
   let fresh = false;
+  let laterDelayMs = null;
 
   const newMatch = text.match(/(?:^|\s)(?:@new|\/new)(?=\s|$)/i);
   if (newMatch) {
     fresh = true;
     text = text.replace(newMatch[0], ' ').trim();
+  }
+
+  const laterMatch = text.match(/(?:^|\s)@later:(\S+)(?=\s|$)/i);
+  if (laterMatch) {
+    laterDelayMs = parseDelaySpec(laterMatch[1]);
+    text = text.replace(laterMatch[0], ' ').trim();
+  }
+
+  const writeMatch = text.match(/(?:^|\s)@write(?=\s|$)/i);
+  if (writeMatch) {
+    mode = 'code';
+    text = text.replace(writeMatch[0], ' ').trim();
   }
 
   const repoMatch = text.match(/(?:^|\s)@repo:([a-zA-Z0-9._-]+)(?=\s|$)/);
@@ -124,7 +149,7 @@ export function parseDirective(rawText) {
     text = text.replace(modelMatch[0], ' ').trim();
   }
 
-  const modeMatch = text.match(/(?:^|\s)@mode:(ask|review|triage)(?=\s|$)/i);
+  const modeMatch = text.match(/(?:^|\s)@mode:(ask|review|triage|code)(?=\s|$)/i);
   if (modeMatch) {
     mode = modeMatch[1].toLowerCase();
     text = text.replace(modeMatch[0], ' ').trim();
@@ -141,6 +166,7 @@ export function parseDirective(rawText) {
     mode,
     model,
     fresh,
+    laterDelayMs,
   };
 }
 
@@ -213,19 +239,21 @@ export function createLarkCliTransport(larkBin = 'lark-cli') {
 }
 
 /**
- * Default read-only worker adapters. All Phase 1 engines enforce read-only access.
+ * Default worker adapters. Read-only unless formally promoted to workspace-write inside an
+ * approved isolated Phase 2 worktree.
  */
 export function createDefaultExecutors() {
   const dshBin = process.env.DSH_BIN || (existsSync(APP_DSH) ? APP_DSH : 'dsh');
   const dshPatch = process.env.DSH_PATCH || path.join(BRIDGE_DIR, 'headless-account.patch.yml');
 
   return {
-    async dsh({ prompt, cwd, sessionId, model, timeoutMs = 300_000 }) {
+    async dsh({ prompt, cwd, sessionId, model, sandbox = 'read-only', timeoutMs = 300_000 }) {
+      const effectiveMode = sandbox === 'workspace-write' ? 'workspace-write' : 'read-only';
       const client = new DshSdkClient({
         bin: dshBin,
         profile: process.env.DSH_SDK_PROFILE || 'sdk',
         patch: existsSync(dshPatch) ? dshPatch : undefined,
-        env: { ...process.env, DSH_PERMISSION_MODE: 'read-only' },
+        env: { ...process.env, DSH_PERMISSION_MODE: effectiveMode },
         cwd,
         provider: process.env.DSH_PROVIDER || 'deepseek-account',
         model: model || process.env.DSH_MODEL || 'deepseek-flash',
@@ -233,6 +261,7 @@ export function createDefaultExecutors() {
         rejectServerRequests: true,
         taskTimeoutMs: timeoutMs,
       });
+      let closed = false;
       try {
         const res = await client.runTask({
           prompt,
@@ -241,35 +270,55 @@ export function createDefaultExecutors() {
           timeoutMs,
           allowSessionFallback: false,
         });
-        return { answer: res.answer, sessionId: res.sessionId, engine: 'dsh' };
+        closed = await client.close();
+        return {
+          answer: res.answer,
+          sessionId: res.sessionId,
+          usage: res.usage || null,
+          processExited: closed,
+          engine: 'dsh',
+        };
       } finally {
-        await client.close().catch(() => {});
+        if (!closed) await client.close().catch(() => {});
       }
     },
 
-    async codex({ prompt, cwd, resume, model, timeoutMs = 450_000 }) {
+    async codex({ prompt, cwd, resume, model, sandbox = 'read-only', timeoutMs = 450_000 }) {
+      const effectiveSandbox = sandbox === 'workspace-write' ? 'workspace-write' : 'read-only';
       const res = await runCodex({
         prompt,
         cwd,
         resume,
         model: model || 'gpt-6.3-astra',
         reasoningEffort: 'high',
-        sandbox: 'read-only',
+        sandbox: effectiveSandbox,
         timeoutMs,
       });
-      return { answer: res.answer, sessionId: res.threadId, engine: 'codex' };
+      return {
+        answer: res.answer,
+        sessionId: res.threadId,
+        usage: res.usage || null,
+        processExited: res.exitCode === 0,
+        engine: 'codex',
+      };
     },
 
-    async antigravity({ prompt, cwd, sessionId, model, timeoutMs = 450_000 }) {
+    async antigravity({ prompt, cwd, sessionId, model, role, timeoutMs = 450_000 }) {
       const res = await dispatchAntigravity(prompt, {
         cwd,
         model: model || 'auto',
-        role: model ? undefined : 'decompose',
+        role: model ? undefined : (role || 'decompose'),
         title: 'Feishu Dispatch',
         conversationId: sessionId || undefined,
         timeoutMs,
       });
-      return { answer: res.answer, sessionId: res.conversationId, engine: 'antigravity' };
+      return {
+        answer: res.answer,
+        sessionId: res.conversationId,
+        usage: null,
+        processExited: true,
+        engine: 'antigravity',
+      };
     },
   };
 }
@@ -352,11 +401,12 @@ function tryParseDelegation(answer) {
  * Core testable Feishu gateway engine (decoupled from event-stream spawning).
  */
 export class FeishuGateway {
-  constructor({ config, store, transport, executors, log = console.log }) {
+  constructor({ config, store, transport, executors, ops = null, log = console.log }) {
     this.config = config;
     this.store = store;
     this.transport = transport;
     this.executors = executors;
+    this.ops = ops || new FeishuOpsTracker(store.stateDir);
     this.log = log;
     this.patchQueues = new Map();
     this.activeReadCount = 0;
@@ -525,7 +575,41 @@ export class FeishuGateway {
       directive,
     });
 
-    // 4. Resolve workspace (reject unknown alias; prompt via card if ambiguous)
+    // 5. Handle explicit @later:<delay> deferred execution
+    if (directive.laterDelayMs) {
+      const wsQuick = this.resolveWorkspace(directive.repoAlias);
+      if (wsQuick.error) {
+        await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+          title: '无法预约延后任务',
+          ok: false,
+          routeLabel: '安全白名单校验',
+          error: wsQuick.error,
+        }), { chatId, userId: senderId });
+        return { ok: false, error: wsQuick.error };
+      }
+      const dueAtMs = Date.now() + directive.laterDelayMs;
+      const targetWs = wsQuick.workspace || Object.values(this.config.workspaces)[0];
+      const job = this.ops.scheduleLater({
+        dueAtMs,
+        chatId,
+        ownerOpenId: senderId,
+        directive: { ...directive, laterDelayMs: null },
+        workspaceAlias: targetWs.alias,
+        engine: directive.engine || this.config.triageEngine,
+        reason: '操作者主动预约延后复查',
+      });
+      this.store.updateMessage(messageId, { status: 'scheduled_later', laterJobId: job.id });
+      await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+        title: '已预约延后复查',
+        subtitle: `${targetWs.alias} · ${job.id}`,
+        ok: true,
+        routeLabel: `later (${new Date(dueAtMs).toLocaleTimeString('zh-CN', { hour12: false })})`,
+        summary: `将在 **${new Date(dueAtMs).toLocaleString('zh-CN', { hour12: false })}** 自动执行：\n> ${directive.text}`,
+      }), { chatId, userId: senderId });
+      return { ok: true, scheduled: true, jobId: job.id };
+    }
+
+    // 6. Resolve workspace (reject unknown alias; prompt via card if ambiguous)
     const wsResult = this.resolveWorkspace(directive.repoAlias);
     if (wsResult.error) {
       const errCard = renderFinalCard({
@@ -619,10 +703,88 @@ export class FeishuGateway {
       const modelTag = directive.model ? ` [${directive.model}]` : '';
       const sessionKey = `${chosenEngine}:${workspace.alias}:${directive.model || 'default'}`;
 
-      if (directive.fresh && !resumeSessionId) {
+      // Phase 2 write workflow (@write / @mode:code): prepare isolated worktree + R2-PLAN + 1 Feishu approval card
+      if (directive.mode === 'code' && !resumeSessionId) {
+        if (workspace.allowWrite === false) {
+          throw new Error(`工作区 "${workspace.alias}" 配置为禁止写操作 (allowWrite: false)`);
+        }
+        await this.enqueueCardPatch(replyMessageId, renderStatusCard({
+          title: '正在准备隔离分支与 R2-PLAN 评审',
+          subtitle: `${workspace.alias} · Phase 2`,
+          template: 'blue',
+          bodyMarkdown: '1. 创建独立 `git worktree` 隔离环境\n2. 规划允许修改的文件白名单\n3. 由独立签署方核验并签发 `R2-PLAN`…',
+        }), { chatId, userId: senderId });
+
+        const planMeta = await prepareWriteTask({
+          repoPath: workspace.path,
+          workspaceAlias: workspace.alias,
+          stateDir: this.store.stateDir,
+          userText: directive.text,
+          preferredAuthorEngine: directive.engine === 'dsh' ? 'dsh' : 'codex',
+          preferredAuthorModel: directive.model,
+          executors: this.executors,
+        });
+
+        const cardId = `card-${randomUUID().slice(0, 12)}`;
+        const approveLabel = `批准并在隔离分支执行 (${planMeta.branch})`;
+        this.store.createCard({
+          cardId,
+          kind: 'write_approval',
+          ownerOpenId: senderId,
+          allowedOwners: this.config.ownerOpenIds,
+          chatId,
+          replyMessageId,
+          messageId,
+          options: [approveLabel],
+          expiresAtMs: Date.now() + this.config.cardTtlMs,
+          context: {
+            planMeta,
+            directive,
+            workspace,
+          },
+        });
+
+        const scopeLines = planMeta.scope.files.map((f) => `- \`${f.op}\` \`${f.path}\``).join('\n');
+        const approvalCard = renderClarifyCard({
+          cardId,
+          title: 'Phase 2 写操作授权确认',
+          subtitle: `${workspace.alias} · ${planMeta.taskId}`,
+          question: [
+            `**目标**：${planMeta.goal}`,
+            `**隔离分支**：\`${planMeta.branch}\`（基线 \`${planMeta.baseCommit.slice(0, 8)}\`，不改主工作区）`,
+            `**执行作者**：\`${planMeta.identities.authorId}\` ｜ **R2-PLAN签署**：\`${planMeta.identities.signerId}\``,
+            `**验收命令**：\`${planMeta.testCommand || '无'}\``,
+            `**允许改动范围（${planMeta.scope.files.length} 个文件，上限 ${planMeta.scope.max_changed_lines} 行）**：`,
+            scopeLines,
+          ].join('\n'),
+          options: [approveLabel],
+        });
+        this.store.updateMessage(messageId, { status: 'waiting_input', cardId, formalTaskId: planMeta.taskId });
+        await this.enqueueCardPatch(replyMessageId, approvalCard, { chatId, userId: senderId });
+        return;
+      }
+
+      // Check provider cooldown (limitedUntil) before invoking engine
+      const activeCooldown = this.ops.getCooldown(chosenEngine, directive.model);
+      if (activeCooldown) {
+        const untilStr = new Date(activeCooldown.limitedUntilMs).toLocaleTimeString('zh-CN', { hour12: false });
+        const errMsg = `${chosenEngine}${modelTag} 处于限流冷却中（至 ${untilStr}），已拦截重复调用。可切换其他引擎（如 @engine:dsh / @engine:codex）或稍后再试。`;
+        this.store.updateMessage(messageId, { status: 'rate_limited', error: errMsg });
+        await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+          title: '引擎限流冷却中',
+          subtitle: `${workspace.alias} · limitedUntil`,
+          ok: false,
+          routeLabel: `${chosenEngine}${modelTag}`,
+          error: errMsg,
+          durationMs: Date.now() - startedAt,
+        }), { chatId, userId: senderId });
+        return;
+      }
+
+      if (directive.fresh && !resumeSessionId && chatId) {
         this.store.clearActiveSession(chatId, sessionKey);
       }
-      const existingSession = (!resumeSessionId && !directive.fresh && !directive.mode)
+      const existingSession = (chatId && !resumeSessionId && !directive.fresh && !directive.mode)
         ? this.store.getActiveSession(chatId, sessionKey)
         : null;
 
@@ -709,7 +871,7 @@ export class FeishuGateway {
         }
       }
 
-      if (result?.sessionId && (result.engine || chosenEngine) === chosenEngine) {
+      if (chatId && result?.sessionId && (result.engine || chosenEngine) === chosenEngine) {
         this.store.saveActiveSession(chatId, sessionKey, {
           sessionId: result.sessionId,
           engine: chosenEngine,
@@ -757,30 +919,64 @@ export class FeishuGateway {
         return;
       }
 
+      // Parse optional ~~~dispatch-later follow-up timer
+      const laterParsed = parseLaterBlock(result.answer || '');
+      let finalAnswer = laterParsed.cleanAnswer;
+      if (laterParsed.later) {
+        const dueAtMs = Date.now() + laterParsed.later.delayMs;
+        const scheduled = this.ops.scheduleLater({
+          dueAtMs,
+          chatId,
+          ownerOpenId: senderId,
+          directive: { ...directive, text: laterParsed.later.prompt, laterDelayMs: null },
+          workspaceAlias: workspace.alias,
+          sessionId: result.sessionId || null,
+          engine: result.engine || chosenEngine,
+          reason: laterParsed.later.reason,
+        });
+        finalAnswer += `\n\n⏰ **已预约延后复查**（${new Date(dueAtMs).toLocaleTimeString('zh-CN', { hour12: false })}，\`${scheduled.id}\`）：${laterParsed.later.reason}`;
+      }
+
+      const usageStats = this.ops.recordUsage(result.usage);
+      const usageLabel = this.ops.formatUsageLabel(usageStats);
+
       const finalCard = renderFinalCard({
         title: '处理完成',
         subtitle: `${workspace.alias} · 只读`,
         ok: true,
         routeLabel,
-        summary: result.answer,
+        summary: finalAnswer,
         durationMs: Date.now() - startedAt,
+        usageLabel,
       });
       this.store.updateMessage(messageId, {
         status: 'completed',
         routeLabel,
         sessionId: result.sessionId || null,
+        usage: usageStats.round,
       });
       await this.enqueueCardPatch(replyMessageId, finalCard, { chatId, userId: senderId });
     } catch (error) {
+      const targetEng = resumeEngine || directive.engine || (directive.mode === 'review' ? 'codex' : this.config.triageEngine);
+      const rateLimit = detectRateLimit(error.message);
+      if (rateLimit) {
+        this.ops.setCooldown(targetEng, directive.model, rateLimit);
+      }
       const errCard = renderFinalCard({
-        title: '执行失败',
-        subtitle: `${workspace.alias} · 只读`,
+        title: rateLimit ? '触发限流冷却 (limitedUntil)' : '执行失败',
+        subtitle: `${workspace.alias} · ${directive.mode === 'code' ? 'Phase 2' : '只读'}`,
         ok: false,
-        routeLabel: directive.engine || this.config.triageEngine,
-        error: error.message,
+        routeLabel: targetEng,
+        error: rateLimit
+          ? `${error.message}\n\n已设置冷却至 ${new Date(rateLimit.limitedUntilMs).toLocaleTimeString('zh-CN', { hour12: false })}，期间不会重复打爆配额。`
+          : error.message,
         durationMs: Date.now() - startedAt,
       });
-      this.store.updateMessage(messageId, { status: 'failed', error: error.message });
+      this.store.updateMessage(messageId, {
+        status: rateLimit ? 'rate_limited' : 'failed',
+        error: error.message,
+        ...(rateLimit && { limitedUntil: rateLimit.limitedUntil }),
+      });
       await this.enqueueCardPatch(replyMessageId, errCard, { chatId, userId: senderId });
     } finally {
       this.releaseReadSlot();
@@ -823,13 +1019,20 @@ export class FeishuGateway {
     const { messageId, chatId, replyMessageId, context } = card;
 
     if (claim.cancelled) {
+      if (card.kind === 'write_approval' && context?.planMeta) {
+        cleanupTaskWorktree(context.planMeta);
+      }
       this.store.updateMessage(messageId, { status: 'cancelled' });
       await this.enqueueCardPatch(replyMessageId, renderFinalCard({
         title: '已取消本轮任务',
         subtitle: messageId.slice(-8),
         ok: true,
         routeLabel: '操作者主动取消',
-        summary: '未执行任何修改，已释放当前等待状态。',
+        summary: card.kind === 'write_approval'
+          ? '已清理隔离 worktree 与临时分支，未做任何改动。'
+          : card.kind === 'commit_approval'
+            ? `已取消提交，改动仍保留在隔离分支 \`${context?.planMeta?.branch || ''}\`。`
+            : '未执行任何修改，已释放当前等待状态。',
       }), { chatId, userId: card.ownerOpenId });
       return { ok: true, cancelled: true };
     }
@@ -849,7 +1052,7 @@ export class FeishuGateway {
       this.store.settleCard(cardId, { state: 'done', result: `workspace=${selectedOption}` });
       await this.enqueueCardPatch(replyMessageId, renderStatusCard({
         title: `已选择 ${selectedOption}，开始执行`,
-        subtitle: '只读模式',
+        subtitle: context.directive.mode === 'code' ? 'Phase 2 隔离写准备' : '只读模式',
         template: 'blue',
         bodyMarkdown: `指令：${context.directive.text.slice(0, 300)}`,
       }), { chatId, userId: card.ownerOpenId });
@@ -864,7 +1067,112 @@ export class FeishuGateway {
       return { ok: true, selectedOption };
     }
 
-    // Clarify card continuation
+    if (card.kind === 'write_approval') {
+      const { planMeta } = context;
+      this.store.settleCard(cardId, { state: 'done', result: 'approved' });
+      const startedAt = Date.now();
+      await this.enqueueCardPatch(replyMessageId, renderStatusCard({
+        title: `已授权，正在隔离分支执行 (${planMeta.branch})`,
+        subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+        template: 'blue',
+        bodyMarkdown: `执行作者：\`${planMeta.identities.authorId}\`\n工作目录：\`${planMeta.worktreePath}\``,
+      }), { chatId, userId: card.ownerOpenId });
+      try {
+        const outcome = await executeFormalWriteTurn({ planMeta, executors: this.executors });
+        await this.finalizeFormalWriteOutcome({
+          messageId,
+          chatId,
+          ownerOpenId: card.ownerOpenId,
+          replyMessageId,
+          planMeta,
+          outcome,
+          startedAt,
+        });
+      } catch (error) {
+        this.store.updateMessage(messageId, { status: 'failed', error: error.message });
+        await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+          title: 'Phase 2 执行异常',
+          subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+          ok: false,
+          routeLabel: planMeta.identities.authorId,
+          error: error.message,
+          durationMs: Date.now() - startedAt,
+        }), { chatId, userId: card.ownerOpenId });
+      }
+      return { ok: true, approved: true, taskId: planMeta.taskId };
+    }
+
+    if (card.kind === 'formal_ask') {
+      const { planMeta, decisionId } = context;
+      this.store.settleCard(cardId, { state: 'done', result: selectedOption });
+      const startedAt = Date.now();
+      await this.enqueueCardPatch(replyMessageId, renderStatusCard({
+        title: '已收到决定，继续隔离分支执行',
+        subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+        template: 'blue',
+        bodyMarkdown: `你选择了：**${selectedOption}**\n\n正在继续执行并准备 R2-DIFF 终审…`,
+      }), { chatId, userId: card.ownerOpenId });
+      try {
+        const outcome = await executeFormalWriteTurn({
+          planMeta,
+          executors: this.executors,
+          decisionId,
+          answerIndex: choice,
+        });
+        await this.finalizeFormalWriteOutcome({
+          messageId,
+          chatId,
+          ownerOpenId: card.ownerOpenId,
+          replyMessageId,
+          planMeta,
+          outcome,
+          startedAt,
+        });
+      } catch (error) {
+        this.store.updateMessage(messageId, { status: 'failed', error: error.message });
+        await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+          title: 'Phase 2 续跑异常',
+          subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+          ok: false,
+          routeLabel: planMeta.identities.authorId,
+          error: error.message,
+          durationMs: Date.now() - startedAt,
+        }), { chatId, userId: card.ownerOpenId });
+      }
+      return { ok: true, selectedOption, taskId: planMeta.taskId };
+    }
+
+    if (card.kind === 'commit_approval') {
+      const { planMeta, changed } = context;
+      try {
+        const commitSha = commitIsolatedWorktreeTask({ planMeta, changed });
+        this.store.settleCard(cardId, { state: 'done', result: commitSha });
+        this.store.updateMessage(messageId, { status: 'committed', commitSha });
+        await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+          title: '已安全提交到隔离分支',
+          subtitle: `${planMeta.workspaceAlias} · ${planMeta.branch}`,
+          ok: true,
+          routeLabel: 'verify-staged + commitFormalTask',
+          summary: [
+            `- Commit：\`${commitSha}\``,
+            `- 分支：\`${planMeta.branch}\`（主分支未动，未执行 push）`,
+            `- 改动文件：${changed.map((c) => `\`${c.path}\``).join(', ')}`,
+          ].join('\n'),
+        }), { chatId, userId: card.ownerOpenId });
+        return { ok: true, commitSha };
+      } catch (error) {
+        this.store.settleCard(cardId, { state: 'closed', error: error.message });
+        await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+          title: '隔离分支提交被门禁拦截',
+          subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+          ok: false,
+          error: error.message,
+        }), { chatId, userId: card.ownerOpenId });
+        return { ok: false, error: error.message };
+      }
+    }
+
+    // Clarify card continuation (Phase 1 read-only)
     this.store.settleCard(cardId, { state: 'done', result: selectedOption });
     await this.enqueueCardPatch(replyMessageId, renderStatusCard({
       title: '已收到选择，继续执行',
@@ -885,6 +1193,192 @@ export class FeishuGateway {
       clarificationAnswer: `操作者选择了第 ${choice + 1} 项：「${selectedOption}」。请基于此继续完成只读分析并汇总结论。`,
     });
     return { ok: true, selectedOption };
+  }
+
+  async finalizeFormalWriteOutcome({
+    messageId,
+    chatId,
+    ownerOpenId,
+    replyMessageId,
+    planMeta,
+    outcome,
+    startedAt,
+  }) {
+    if (outcome.receipt?.status === 'waiting_input' && outcome.receipt.pendingAsk) {
+      const ask = outcome.receipt.pendingAsk;
+      const askCardId = `card-${randomUUID().slice(0, 12)}`;
+      this.store.createCard({
+        cardId: askCardId,
+        kind: 'formal_ask',
+        ownerOpenId,
+        allowedOwners: this.config.ownerOpenIds,
+        chatId,
+        replyMessageId,
+        messageId,
+        options: ask.options,
+        expiresAtMs: Date.now() + this.config.cardTtlMs,
+        context: {
+          planMeta,
+          decisionId: ask.id,
+        },
+      });
+      this.store.updateMessage(messageId, { status: 'waiting_input', cardId: askCardId });
+      await this.enqueueCardPatch(replyMessageId, renderClarifyCard({
+        cardId: askCardId,
+        title: '写任务需要你确认',
+        subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+        question: ask.question,
+        options: ask.options,
+      }), { chatId, userId: ownerOpenId });
+      return;
+    }
+
+    if (!outcome.verified) {
+      this.store.updateMessage(messageId, { status: 'failed', error: outcome.error || 'formal verification failed' });
+      await this.enqueueCardPatch(replyMessageId, renderFinalCard({
+        title: 'Phase 2 验收未通过',
+        subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+        ok: false,
+        routeLabel: `${planMeta.identities.authorId} → ${planMeta.identities.signerId}`,
+        error: outcome.error || '未通过 R2-DIFF 或验收测试门禁',
+        durationMs: Date.now() - startedAt,
+      }), { chatId, userId: ownerOpenId });
+      return;
+    }
+
+    const commitCardId = `card-${randomUUID().slice(0, 12)}`;
+    const commitLabel = `提交到隔离分支 (${planMeta.branch})`;
+    this.store.createCard({
+      cardId: commitCardId,
+      kind: 'commit_approval',
+      ownerOpenId,
+      allowedOwners: this.config.ownerOpenIds,
+      chatId,
+      replyMessageId,
+      messageId,
+      options: [commitLabel],
+      expiresAtMs: Date.now() + this.config.cardTtlMs,
+      context: {
+        planMeta,
+        changed: outcome.changed,
+      },
+    });
+    this.store.updateMessage(messageId, {
+      status: 'completed',
+      r2DiffReviewId: outcome.r2DiffId,
+      commitCardId,
+    });
+    const summaryText = [
+      `**目标**：${planMeta.goal}`,
+      `**R2-DIFF 终审 PASS**：\`${outcome.r2DiffId}\`（签署方 \`${planMeta.identities.signerId}\`）`,
+      `**测试验证**：${outcome.testResult?.ran ? '✅ 通过' : '（未配置）'}`,
+      `**改动文件**：${outcome.changed.map((c) => `\`${c.op}:${c.path}\``).join(', ')}`,
+      `**隔离分支**：\`${planMeta.branch}\`（worktree：\`${planMeta.worktreePath}\`）`,
+      '',
+      '```',
+      outcome.diffPreview || '(diff stat empty)',
+      '```',
+    ].join('\n');
+
+    await this.enqueueCardPatch(replyMessageId, renderClarifyCard({
+      cardId: commitCardId,
+      title: '修改与 R2-DIFF 终审已通过',
+      subtitle: `${planMeta.workspaceAlias} · ${planMeta.taskId}`,
+      question: summaryText,
+      options: [commitLabel],
+    }), { chatId, userId: ownerOpenId });
+  }
+
+  /**
+   * Claim and run due cron schedules + delayed `later` re-checks.
+   */
+  async runDueScheduledJobs(now = new Date()) {
+    const claimed = this.ops.claimDueJobs(this.config.schedules || [], now);
+    const results = [];
+
+    for (const cronJob of claimed.dueCron || []) {
+      const wsResult = this.resolveWorkspace(cronJob.workspace);
+      if (!wsResult.workspace) continue;
+      const owner = this.config.ownerOpenIds[0];
+      const msgId = `cron_${cronJob.id}_${now.getTime()}`;
+      this.store.claimMessage({
+        messageId: msgId,
+        chatId: '',
+        chatType: 'p2p',
+        senderId: owner,
+        text: cronJob.prompt,
+      });
+      const sent = await this.transport.sendCard({
+        userId: owner,
+        idempotencyKey: `gw-cron-${msgId}`.slice(0, 50),
+        card: renderStatusCard({
+          title: `定时巡检：${cronJob.id}`,
+          subtitle: wsResult.workspace.alias,
+          template: 'blue',
+          bodyMarkdown: `正在执行定时任务：\n> ${cronJob.prompt.slice(0, 300)}`,
+        }),
+      });
+      const replyMessageId = sent?.messageId || null;
+      this.store.updateMessage(msgId, { status: 'queued', replyMessageId });
+      await this.executeMessageWork({
+        messageId: msgId,
+        chatId: '',
+        senderId: owner,
+        replyMessageId,
+        directive: {
+          text: cronJob.prompt,
+          repoAlias: wsResult.workspace.alias,
+          engine: cronJob.engine || null,
+          mode: 'ask',
+          model: cronJob.model || null,
+          fresh: true,
+        },
+        workspace: wsResult.workspace,
+      });
+      results.push({ type: 'cron', id: cronJob.id, messageId: msgId });
+    }
+
+    for (const laterJob of claimed.dueLater || []) {
+      const wsResult = this.resolveWorkspace(laterJob.workspaceAlias);
+      if (!wsResult.workspace) continue;
+      const msgId = `later_${laterJob.id}`;
+      this.store.claimMessage({
+        messageId: msgId,
+        chatId: laterJob.chatId || '',
+        chatType: 'p2p',
+        senderId: laterJob.ownerOpenId,
+        text: laterJob.directive?.text || '',
+      });
+      const sent = await this.transport.sendCard({
+        chatId: laterJob.chatId || undefined,
+        userId: laterJob.chatId ? undefined : laterJob.ownerOpenId,
+        idempotencyKey: `gw-later-${laterJob.id}`.slice(0, 50),
+        card: renderStatusCard({
+          title: '延后复查已唤醒',
+          subtitle: `${wsResult.workspace.alias} · ${laterJob.id}`,
+          template: 'blue',
+          bodyMarkdown: `复查原因：${laterJob.reason}\n> ${(laterJob.directive?.text || '').slice(0, 300)}`,
+        }),
+      });
+      const replyMessageId = sent?.messageId || null;
+      this.store.updateMessage(msgId, { status: 'queued', replyMessageId });
+      await this.executeMessageWork({
+        messageId: msgId,
+        chatId: laterJob.chatId || '',
+        senderId: laterJob.ownerOpenId,
+        replyMessageId,
+        directive: {
+          ...(laterJob.directive || {}),
+          fresh: !laterJob.sessionId,
+        },
+        workspace: wsResult.workspace,
+        resumeSessionId: laterJob.sessionId || undefined,
+        resumeEngine: laterJob.sessionId ? laterJob.engine : undefined,
+        clarificationAnswer: laterJob.sessionId ? `已到预约复查时间（${laterJob.reason}），请继续复查并汇总。` : undefined,
+      });
+      results.push({ type: 'later', id: laterJob.id, messageId: msgId });
+    }
+    return results;
   }
 }
 
@@ -970,6 +1464,19 @@ function startConsumerLoop({
   })();
 }
 
+function startSchedulerLoop({ gateway, signal, intervalMs = 15_000, log = console.log }) {
+  return (async () => {
+    while (!signal.aborted) {
+      try {
+        await gateway.runDueScheduledJobs(new Date());
+      } catch (error) {
+        log(`[gateway] scheduler tick failed: ${error.message}`);
+      }
+      await wait(intervalMs, undefined, { signal }).catch(() => {});
+    }
+  })();
+}
+
 async function main() {
   const args = new Set(process.argv.slice(2));
   if (args.has('--help') || args.has('-h')) {
@@ -987,12 +1494,13 @@ async function main() {
   if (args.has('--check')) {
     console.log(JSON.stringify({
       ok: true,
-      mode: 'phase-1-read-only-dm',
+      mode: 'phase-2-worktree-write-and-scheduler',
       configPath: config.configPath,
       ownerOpenIds: config.ownerOpenIds,
       allowedChatIds: config.allowedChatIds,
       defaultWorkspace: config.defaultWorkspace,
       workspaces: config.workspaces,
+      schedules: config.schedules,
       triageEngine: config.triageEngine,
       stateDir: config.stateDir,
     }, null, 2));
@@ -1017,7 +1525,7 @@ async function main() {
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
 
-  console.log(`[gateway] starting Phase 1 DM-only read-only gateway (owners=${config.ownerOpenIds.join(',')})`);
+  console.log(`[gateway] starting DM-only gateway (Phase 2 worktree-write + scheduler, owners=${config.ownerOpenIds.join(',')})`);
   await Promise.all([
     startConsumerLoop({
       larkBin,
@@ -1034,6 +1542,7 @@ async function main() {
         signal: ac.signal,
       }))
       .catch(() => {}),
+    startSchedulerLoop({ gateway, signal: ac.signal }),
   ]);
 }
 

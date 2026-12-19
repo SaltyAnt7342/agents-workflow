@@ -31,39 +31,34 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
             if raw:
                 data = json.loads(raw)
 
+    def write_atomic(next_data):
+        tmp = f"{file_path}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as wf:
+            json.dump(next_data, wf, ensure_ascii=False, indent=2)
+            wf.write("\\n")
+        os.replace(tmp, file_path)
+
     result = {}
     if op == "claim_message":
         if data is not None:
             result = {"claimed": False, "record": data}
         else:
             data = payload
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
             result = {"claimed": True, "record": data}
     elif op == "patch_message":
         if data is None:
             result = {"ok": False, "reason": "not_found"}
         else:
             data.update(payload)
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
             result = {"ok": True, "record": data}
     elif op == "create_card":
         if data is not None:
             result = {"created": False, "card": data}
         else:
             data = payload
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
             result = {"created": True, "card": data}
     elif op == "claim_card":
         if data is None:
@@ -73,11 +68,7 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
         elif payload["nowMs"] > data.get("expiresAtMs", 0):
             data["state"] = "expired"
             data["version"] = int(data.get("version", 1)) + 1
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
             result = {"ok": False, "reason": "card_expired", "card": data}
         elif payload["operatorId"] not in data.get("allowedOwners", []):
             result = {"ok": False, "reason": "unauthorized_operator", "card": data}
@@ -87,11 +78,7 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
             data["claimedBy"] = payload["operatorId"]
             data["claimedAt"] = payload["nowIso"]
             data["cancelled"] = True
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
             result = {"ok": True, "cancelled": True, "card": data}
         else:
             choice = payload.get("choice")
@@ -105,11 +92,7 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
                 data["selectedOption"] = options[choice]
                 data["claimedBy"] = payload["operatorId"]
                 data["claimedAt"] = payload["nowIso"]
-                tmp = f"{file_path}.tmp.{os.getpid()}"
-                with open(tmp, "w", encoding="utf-8") as wf:
-                    json.dump(data, wf, ensure_ascii=False, indent=2)
-                    wf.write("\\n")
-                os.replace(tmp, file_path)
+                write_atomic(data)
                 result = {"ok": True, "cancelled": False, "card": data}
     elif op == "settle_card":
         if data is None:
@@ -117,22 +100,14 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
         else:
             data.update(payload)
             data["version"] = int(data.get("version", 1)) + 1
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
             result = {"ok": True, "card": data}
     elif op == "save_session":
         if data is None or not isinstance(data, dict):
             data = {"sessions": {}}
         sessions = data.setdefault("sessions", {})
         sessions[payload["key"]] = payload["entry"]
-        tmp = f"{file_path}.tmp.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as wf:
-            json.dump(data, wf, ensure_ascii=False, indent=2)
-            wf.write("\\n")
-        os.replace(tmp, file_path)
+        write_atomic(data)
         result = {"ok": True, "entry": payload["entry"]}
     elif op == "delete_session":
         if data is not None and isinstance(data, dict):
@@ -142,19 +117,73 @@ with open(lock_path, "a+", encoding="utf-8") as lf:
                 data["sessions"] = {}
             else:
                 sessions.pop(key, None)
-            tmp = f"{file_path}.tmp.{os.getpid()}"
-            with open(tmp, "w", encoding="utf-8") as wf:
-                json.dump(data, wf, ensure_ascii=False, indent=2)
-                wf.write("\\n")
-            os.replace(tmp, file_path)
+            write_atomic(data)
         result = {"ok": True}
+    elif op == "record_usage":
+        if data is None or not isinstance(data, dict):
+            data = {"days": {}}
+        days = data.setdefault("days", {})
+        day_key = payload["day"]
+        day = days.setdefault(day_key, {"runs": 0, "inputTokens": 0, "cachedTokens": 0, "outputTokens": 0, "totalTokens": 0, "costCny": 0.0, "costUsd": 0.0})
+        day["runs"] += 1
+        for k in ("inputTokens", "cachedTokens", "outputTokens", "totalTokens"):
+            day[k] += int(payload.get(k) or 0)
+        for k in ("costCny", "costUsd"):
+            day[k] = round(float(day.get(k) or 0.0) + float(payload.get(k) or 0.0), 6)
+        write_atomic(data)
+        result = {"day": day, "days": days}
+    elif op == "set_cooldown":
+        if data is None or not isinstance(data, dict):
+            data = {"entries": {}}
+        entries = data.setdefault("entries", {})
+        entries[payload["key"]] = payload["entry"]
+        write_atomic(data)
+        result = {"ok": True, "entry": payload["entry"]}
+    elif op == "clear_cooldown":
+        if data is not None and isinstance(data, dict):
+            entries = data.get("entries", {})
+            entries.pop(payload["key"], None)
+            write_atomic(data)
+        result = {"ok": True}
+    elif op == "schedule_enqueue_later":
+        if data is None or not isinstance(data, dict):
+            data = {"cronLastSlot": {}, "later": []}
+        later = data.setdefault("later", [])
+        later.append(payload["job"])
+        write_atomic(data)
+        result = {"ok": True, "job": payload["job"]}
+    elif op == "schedule_claim_due":
+        if data is None or not isinstance(data, dict):
+            data = {"cronLastSlot": {}, "later": []}
+        now_ms = int(payload["nowMs"])
+        slot_key = payload["slotKey"]
+        due_cron = []
+        cron_slots = data.setdefault("cronLastSlot", {})
+        for c in payload.get("cronJobs", []):
+            cid = c["id"]
+            if cron_slots.get(cid) != slot_key:
+                cron_slots[cid] = slot_key
+                due_cron.append(c)
+        remaining = []
+        due_later = []
+        for item in data.get("later", []):
+            if item.get("status", "pending") == "pending" and int(item.get("dueAtMs", 0)) <= now_ms:
+                item["status"] = "claimed"
+                item["claimedAt"] = payload["nowIso"]
+                due_later.append(item)
+            elif item.get("status", "pending") == "pending":
+                remaining.append(item)
+        data["later"] = remaining + [x for x in data.get("later", []) if x.get("status") != "pending" and x not in due_later][-50:]
+        if due_cron or due_later:
+            write_atomic(data)
+        result = {"dueCron": due_cron, "dueLater": due_later}
     else:
         raise ValueError(f"unsupported op: {op}")
 
     sys.stdout.write(json.dumps(result, ensure_ascii=False))
 `;
 
-function runLockedOp(filePath, op, payload) {
+export function runLockedOp(filePath, op, payload) {
   const out = execFileSync('python3', ['-c', LOCKED_JSON_PY], {
     input: JSON.stringify({ filePath, op, payload }),
     encoding: 'utf8',
@@ -231,8 +260,9 @@ export function loadGatewayConfig({
         workspaces[alias] = {
           alias,
           path: path.resolve(targetPath.trim()),
-          // Phase 1 strictly enforces read-only sandboxing regardless of config flags.
           access: 'read-only',
+          allowWrite: entry?.allowWrite !== false,
+          allowCommit: Boolean(entry?.allowCommit),
         };
       }
     }
@@ -243,8 +273,23 @@ export function loadGatewayConfig({
       alias: 'default',
       path: path.resolve(fallbackWorkspaceRoot),
       access: 'read-only',
+      allowWrite: true,
+      allowCommit: false,
     };
   }
+
+  const schedules = Array.isArray(raw.schedules)
+    ? raw.schedules
+      .filter((s) => s && s.enabled !== false && typeof s.id === 'string' && typeof s.cron === 'string' && typeof s.prompt === 'string')
+      .map((s) => ({
+        id: s.id.trim(),
+        cron: s.cron.trim(),
+        workspace: typeof s.workspace === 'string' ? s.workspace.trim() : null,
+        engine: ['dsh', 'codex', 'antigravity'].includes(s.engine) ? s.engine : null,
+        model: typeof s.model === 'string' ? s.model.trim() : null,
+        prompt: s.prompt.trim(),
+      }))
+    : [];
 
   const defaultWorkspace = typeof raw.defaultWorkspace === 'string' && workspaces[raw.defaultWorkspace]
     ? raw.defaultWorkspace
@@ -258,6 +303,7 @@ export function loadGatewayConfig({
     allowedChatIds: [...new Set(allowedChatIds)],
     workspaces,
     defaultWorkspace,
+    schedules,
     stateDir: raw.stateDir ? path.resolve(raw.stateDir) : DEFAULT_STATE_DIR,
     triageEngine: ['dsh', 'codex', 'antigravity'].includes(raw.triageEngine) ? raw.triageEngine : 'dsh',
     maxReadConcurrency: Number.isInteger(raw.maxReadConcurrency) && raw.maxReadConcurrency > 0

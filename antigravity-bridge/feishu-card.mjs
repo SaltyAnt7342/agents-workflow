@@ -112,11 +112,13 @@ export function renderFinalCard({
   routeLabel,
   summary,
   durationMs,
+  usageLabel,
   error,
 }) {
   const lines = [];
   if (routeLabel) lines.push(`**执行路径**：${routeLabel}`);
   if (Number.isFinite(durationMs)) lines.push(`**耗时**：${(durationMs / 1000).toFixed(1)}s`);
+  if (usageLabel) lines.push(`**用量**：${usageLabel}`);
   if (error) {
     lines.push('', `**错误**：${fitText(error, 2000)}`);
   }
