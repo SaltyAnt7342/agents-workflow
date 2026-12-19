@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
+import { discoverLanguageServer } from './lib.mjs';
 import { renderFinalCard } from './feishu-card.mjs';
 import {
   FeishuGateway,
@@ -417,4 +419,42 @@ test('FeishuGateway continues DM context for Antigravity, handles stale-session 
   });
   assert.equal(reset.clearedSessions, true);
   assert.equal(store.getActiveSession('oc_dm_ag', 'antigravity:alpha:default'), null);
+});
+
+test('discoverLanguageServer reads Antigravity hub_*.json daemon files when CLI --csrf_token is absent', async () => {
+  const dir = mkdtempSync(path.join(workDir, 'daemon-'));
+  const server = createServer((req, res) => {
+    if (req.url === '/healthz') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ instanceId: 'inst-test-1', status: 'ok' }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+
+  const prevAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
+  const prevCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+  delete process.env.ANTIGRAVITY_LS_ADDRESS;
+  delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `hub_${port}.json`), JSON.stringify({
+      httpPort: port,
+      csrfToken: 'csrf-from-hub-file',
+      pid: process.pid,
+    }));
+    const found = await discoverLanguageServer({ daemonDir: dir });
+    assert.deepEqual(found, {
+      address: `127.0.0.1:${port}`,
+      csrf: 'csrf-from-hub-file',
+    });
+  } finally {
+    if (prevAddr !== undefined) process.env.ANTIGRAVITY_LS_ADDRESS = prevAddr;
+    if (prevCsrf !== undefined) process.env.ANTIGRAVITY_CSRF_TOKEN = prevCsrf;
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

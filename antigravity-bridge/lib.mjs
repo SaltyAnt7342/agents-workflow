@@ -6,7 +6,8 @@
 // The CLI needs ANTIGRAVITY_LS_ADDRESS + ANTIGRAVITY_CSRF_TOKEN. Both are
 // recoverable from the running process, which is what discoverLanguageServer
 // does when the environment does not already provide them.
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import {
@@ -59,14 +60,64 @@ function normalizeAddress(value) {
   return value ? value.replace(/^https?:\/\//, '').replace(/\/+$/, '') : value;
 }
 
+async function discoverFromDaemonFiles(daemonDir) {
+  if (!daemonDir || !existsSync(daemonDir)) return null;
+  let files = [];
+  try {
+    files = readdirSync(daemonDir)
+      .filter((name) => /^hub_.*\.json$/.test(name) || name.endsWith('.json'))
+      .map((name) => {
+        const full = path.join(daemonDir, name);
+        let mtimeMs = 0;
+        try { mtimeMs = statSync(full).mtimeMs; } catch {}
+        return { full, mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  } catch {
+    return null;
+  }
+
+  for (const { full } of files) {
+    try {
+      const info = JSON.parse(readFileSync(full, 'utf8'));
+      const port = Number(info?.httpPort);
+      const csrf = typeof info?.csrfToken === 'string' ? info.csrfToken.trim() : '';
+      const pid = Number(info?.pid);
+      if (!Number.isInteger(port) || port <= 0 || !csrf) continue;
+      if (Number.isInteger(pid) && pid > 0) {
+        try {
+          process.kill(pid, 0);
+        } catch {
+          continue;
+        }
+      }
+      const response = await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1500) });
+      const payload = await response.json();
+      if (payload?.instanceId) {
+        return { address: `127.0.0.1:${port}`, csrf };
+      }
+    } catch {
+      // Try next daemon metadata file
+    }
+  }
+  return null;
+}
+
 /**
  * Resolve the address + CSRF token of the running Antigravity language server.
- * Prefers explicit environment variables, then falls back to process discovery.
+ * Prefers explicit environment variables, then daemon hub metadata (~/.gemini/antigravity/daemon/hub_*.json),
+ * then falls back to legacy process-argument discovery.
  */
-export async function discoverLanguageServer() {
+export async function discoverLanguageServer({ daemonDir } = {}) {
   const envAddress = normalizeAddress(process.env.ANTIGRAVITY_LS_ADDRESS);
   const envCsrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
   if (envAddress && envCsrf) return { address: envAddress, csrf: envCsrf };
+
+  const resolvedDaemonDir = daemonDir
+    || process.env.ANTIGRAVITY_DAEMON_DIR
+    || path.join(process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(homedir(), '.gemini', 'antigravity'), 'daemon');
+  const fromDaemon = await discoverFromDaemonFiles(resolvedDaemonDir);
+  if (fromDaemon) return fromDaemon;
 
   let listing = '';
   try {
@@ -253,7 +304,7 @@ export async function dispatchTask(prompt, options = {}) {
   if (options.title) args.push(`--title=${options.title}`);
   args.push(prompt);
 
-  const result = spawnSync(AGENTAPI, args, {
+  const result = await execFileAsync(AGENTAPI, args, {
     cwd: options.cwd || process.cwd(),
     encoding: 'utf8',
     timeout: Math.min(timeoutMs, 120_000),
@@ -263,7 +314,6 @@ export async function dispatchTask(prompt, options = {}) {
       ANTIGRAVITY_CSRF_TOKEN: csrf,
     },
   });
-  if (result.error) throw result.error;
   const raw = (result.stdout ?? '').trim();
   let payload;
   try {
