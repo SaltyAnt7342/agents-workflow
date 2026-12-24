@@ -173,7 +173,7 @@ test('formal Codex MCP preserves thread identity when the CLI refuses an active 
     "import { writeFileSync } from 'node:fs';",
     'const args = process.argv.slice(2);',
     "const resume = args.indexOf('resume');",
-    "if (args[args.indexOf('-m') + 1] !== 'fixture-pinned-codex' || !args.includes('model_reasoning_effort=\"low\"')",
+    "if (args[args.indexOf('-m') + 1] !== 'gpt-6.3-astra' || !args.includes('model_reasoning_effort=\"low\"')",
     "  || args[args.indexOf('-s') + 1] !== 'workspace-write') process.exit(9);",
     "if (resume >= 0 && args[resume + 1] !== 'fixed-thread') process.exit(8);",
     'if (resume >= 0 && process.env.FORMAL_TEST_BUSY) {',
@@ -196,7 +196,7 @@ test('formal Codex MCP preserves thread identity when the CLI refuses an active 
     return response.isError ? { error: response.content[0].text } : JSON.parse(response.content[0].text);
   };
   const first = await call({
-    prompt: 'Ask before continuing.', model: 'fixture-pinned-codex', role: 'review',
+    prompt: 'Ask before continuing.', model: 'gpt-6.3-astra', role: 'review',
     reasoning_effort: 'low', sandbox: 'workspace-write',
   });
   assert.equal(first.status, 'waiting_input', JSON.stringify(first));

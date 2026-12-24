@@ -4,8 +4,8 @@
 task_id：task-<id>                 # 必填；须与文件名 task-<id>.md 的 stem 一致，用于账本与评审路径匹配
 创建：<YYYY-MM-DD HH:MM>
 目标：<一句话说清要什么>
-执行者：DSH | Codex(Sol) | Codex(Astra)
-author_id：<vendor/model#instance> # 如 deepseek/deepseek-v4.1-flash#<sess> 或 codex/gpt-6.2-sol#<thread>；必须回避自审
+执行者：DSH | Codex(Astra)
+author_id：<vendor/model#instance> # 如 deepseek/deepseek-v4.1-flash#<sess> 或 codex/gpt-6.3-astra#<thread>；必须回避自审
 gate_class：G2                     # G0 | G1 | G2 | G3；缺省 G2，只升不降
 base_commit：<40-hex>              # 评审基线；rebase/追加提交需重评
 scope_manifest：.tasks/reviews/<id>/scope.json
@@ -20,13 +20,16 @@ budget_cny：0.30                   # 任务累计金额上限
 review_reserve_cny：0.05           # 评审预留；不足不构成跳审理由
 timeout_seconds：600               # 墙钟；到期真实中断
 fresh：false                       # true 时新建上下文，但继承已用步数/金额
-model：deepseek-v4.1-flash          # 账号池默认 deepseek-flash；Codex 写码填 gpt-6.2-sol / gpt-6.3-astra
-reasoning：low                     # off | low | high | max（DSH 工具循环 low，Codex 默认 high/xhigh）
+model：deepseek-v4.1-flash          # 账号池默认 deepseek-flash；Codex 写码填 最新Astra（当前gpt-6.3-astra）
+reasoning：low                     # DSH工具循环low。Codex按role选档
+role：review                       # Codex按需填写 discussion/recheck=low、review=medium、coding/hard-logic=high、arbiter=xhigh
+escalation_reason：                # 常规角色升至high/xhigh时必填，勿含敏感内容
+审查材料：<目标、路径与diff、测试证据、上轮问题、本轮风险和可续跑的线程>
 review：
   r1_required：true
   r2_plan_required：true
   r2_diff_required：true
-  r2_drafter_id：codex/gpt-6.2-sol#<thread> # Codex 为作者时改为 deepseek/deepseek-v4.1-flash#<sess>
+  r2_drafter_id：codex/gpt-6.3-astra#<thread> # Codex 为作者时改为 deepseek/deepseek-v4.1-flash#<sess>
   r2_signer_id：google/gemini-4-neon-medium#<sess> # G1: gemini-helium-high; G2: gemini-4-neon-medium; G3: gemini-4-carbon-high（备选 neon-xhigh，非 Codex、非作者）
   signer_policy：non-codex, non-author, independent-read
 备注：<可选上下文；不要贴大段源码，DSH 会自己读文件>

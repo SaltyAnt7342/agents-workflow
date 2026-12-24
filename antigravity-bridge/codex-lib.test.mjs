@@ -9,6 +9,8 @@ import { runCodex } from './codex-lib.mjs';
 const dir = mkdtempSync(path.join(tmpdir(), 'codex-bridge-test-'));
 const fake = path.join(dir, 'fake-codex');
 const previousBinary = process.env.CODEX_BIN;
+const previousRunsDir = process.env.DISPATCH_RUNS_DIR;
+const previousBudgetCfg = process.env.CODEX_BUDGET_CONFIG;
 writeFileSync(fake, `#!${process.execPath}
 import('node:fs').then(({writeFileSync, readFileSync}) => {
   const args = process.argv.slice(2);
@@ -25,9 +27,15 @@ import('node:fs').then(({writeFileSync, readFileSync}) => {
 });
 `, { mode: 0o700 });
 process.env.CODEX_BIN = fake;
+process.env.DISPATCH_RUNS_DIR = dir;
+process.env.CODEX_BUDGET_CONFIG = path.join(dir, 'nonexistent-budget.json');
 after(() => {
   if (previousBinary === undefined) delete process.env.CODEX_BIN;
   else process.env.CODEX_BIN = previousBinary;
+  if (previousRunsDir === undefined) delete process.env.DISPATCH_RUNS_DIR;
+  else process.env.DISPATCH_RUNS_DIR = previousRunsDir;
+  if (previousBudgetCfg === undefined) delete process.env.CODEX_BUDGET_CONFIG;
+  else process.env.CODEX_BUDGET_CONFIG = previousBudgetCfg;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -85,4 +93,12 @@ test('the MCP transport returns answer plus session metadata and configured perm
   assert.equal(data.threadId, '12345678-1234-1234-1234-123456789abc');
   assert.equal(data.sandbox, 'workspace-write');
   assert.equal(JSON.parse(data.answer).prompt, 'MCP check');
+});
+
+test('resolved argv enforces review and blocks legacy formal pins', async () => {
+  const result = await runCodex({prompt:'review', cwd:dir, model:'gpt-6.2-sol', role:'review'});
+  const {args} = JSON.parse(result.answer);
+  assert.equal(args[args.indexOf('-m')+1], 'gpt-6.3-astra');
+  assert.ok(args.includes('model_reasoning_effort="medium"'));
+  await assert.rejects(async () => runCodex({prompt:'pin',cwd:dir,model:'gpt-6.2-sol',reasoningEffort:'high',fixedSelection:true}), /pinned/);
 });

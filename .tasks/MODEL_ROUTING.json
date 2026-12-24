@@ -11,7 +11,9 @@
       "orchestratorLocalClosure": "gemini-pro-orchestrator-neon"
     },
     "codex": {
-      "codingAndReview": "gpt-6.2-sol",
+      "codingAndReview": "gpt-6.3-astra",
+      "reviewReasoningEffort": "medium",
+      "recheckReasoningEffort": "low",
       "codingReasoningEffort": "high",
       "arbiter": "gpt-6.3-astra",
       "arbiterReasoningEffort": "xhigh"
@@ -209,76 +211,6 @@
           "max",
           "ultra",
           "persistent"
-        ]
-      },
-      {
-        "slug": "gpt-6.2-astra",
-        "displayName": "GPT-6.2-Astra",
-        "priority": 2,
-        "lineage": "astra",
-        "supportedReasoningLevels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "ultra"
-        ]
-      },
-      {
-        "slug": "gpt-6.2-sol",
-        "displayName": "GPT-6.2-Sol",
-        "priority": 3,
-        "lineage": "sol",
-        "supportedReasoningLevels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "ultra"
-        ]
-      },
-      {
-        "slug": "gpt-6.1-terra",
-        "displayName": "GPT-6.1 Terra",
-        "priority": 5,
-        "lineage": "terra",
-        "supportedReasoningLevels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "ultra"
-        ]
-      },
-      {
-        "slug": "gpt-6.1-sol",
-        "displayName": "GPT-6.1-Sol",
-        "priority": 6,
-        "lineage": "sol",
-        "supportedReasoningLevels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "ultra"
-        ]
-      },
-      {
-        "slug": "gpt-6-astra",
-        "displayName": "GPT-6-Astra",
-        "priority": 7,
-        "lineage": "astra",
-        "supportedReasoningLevels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "ultra"
         ]
       }
     ]

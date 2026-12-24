@@ -5,6 +5,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { resolveCodexSelection } from './model-router.mjs';
 import path from 'node:path';
 import {
   commitFormalTask,
@@ -132,11 +133,11 @@ export function cleanupTaskWorktree({ repoPath, worktreePath, branch }) {
 function buildIdentities({ authorEngine, authorModel, gateClass = 'G1' }) {
   const authorId = authorEngine === 'dsh'
     ? `deepseek/${authorModel || 'deepseek-v4.1-flash'}#feishu`
-    : `codex/${authorModel || 'gpt-6.3-astra'}#feishu`;
+    : `codex/${authorModel || resolveCodexSelection().model}#feishu`;
   const drafterEngine = authorEngine === 'codex' ? 'dsh' : 'codex';
   const drafterId = drafterEngine === 'dsh'
     ? 'deepseek/deepseek-v4.1-flash#feishu'
-    : 'codex/gpt-6.3-astra#feishu';
+    : `codex/${resolveCodexSelection().model}#feishu`;
   const signerId = gateClass === 'G3'
     ? 'google/gemini-4-carbon-high#feishu'
     : gateClass === 'G2'
@@ -269,7 +270,7 @@ export async function prepareWriteTask({
   executors,
 }) {
   const authorEngine = preferredAuthorEngine === 'dsh' ? 'dsh' : 'codex';
-  const authorModel = preferredAuthorModel || (authorEngine === 'codex' ? 'gpt-6.3-astra' : 'deepseek-flash');
+  const authorModel = authorEngine === 'codex' ? resolveCodexSelection({model:preferredAuthorModel}).model : preferredAuthorModel || 'deepseek-flash';
   const gateClass = 'G1';
   const ids = buildIdentities({ authorEngine, authorModel, gateClass });
   const taskId = `task-fw-${randomUUID().slice(0, 8)}`;
@@ -374,7 +375,7 @@ export async function prepareWriteTask({
       JSON.stringify({ scopeObj, planText }),
     ].join('\n');
     const draftRes = await executors[finalIds.drafterEngine]({
-      prompt: drafterPrompt,
+      role:'review', taskId, prompt: drafterPrompt,
       cwd: wt.worktreePath,
       sandbox: 'read-only',
     });
@@ -452,6 +453,12 @@ export async function executeFormalWriteTurn({
   const tasksDir = path.join(planMeta.worktreePath, '.tasks');
   const engine = planMeta.identities.authorEngine;
 
+  const latest = resolveCodexSelection().model;
+  if ((engine === 'codex' && planMeta.authorModel !== latest) ||
+      (planMeta.identities.drafterEngine === 'codex' && planMeta.identities.drafterId !== 'codex/' + latest + '#feishu')) {
+    throw new Error('pinned Codex selection retired; re-plan before resuming');
+  }
+
   const args = decisionId !== undefined
     ? { formal: true, task_id: planMeta.taskId, decision_id: decisionId, answer_index: answerIndex }
     : {
@@ -485,7 +492,7 @@ export async function executeFormalWriteTurn({
         cwd: planMeta.worktreePath,
         sessionId: resume,
         resume,
-        model: planMeta.authorModel,
+        model: planMeta.authorModel, taskId:planMeta.taskId, role:'coding',
         sandbox: 'workspace-write',
       });
       return {
@@ -540,6 +547,7 @@ export async function executeFormalWriteTurn({
 
   // Independent R2-DIFF draft + Antigravity sign-off
   const draftDiffRes = await executors[planMeta.identities.drafterEngine]({
+    role: 'review', taskId: planMeta.taskId,
     prompt: [
       'Draft R2-DIFF review in READ-ONLY mode. Reply ONLY JSON: {"verdict":"PASS"|"FAIL","summary":"...","findings":[]}.',
       JSON.stringify({

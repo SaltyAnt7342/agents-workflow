@@ -1,6 +1,9 @@
 # 多 Agent 协同与成本规范 v2.2（执行前评审闸门版）
 
-> **状态：RATIFIED / LOCKED（三方会签锁定）**
+> **本机执行版2.2.1-local（2026-12-24）** 由用户指定第一阶段路由，仅调整派单分工、GPT型号与推理强度。以下旧会签记录只对应[2.2.0存档](archive/DISPATCH_SPEC_V2_2.before-phase1-20261224.md)，本机调整未经三方重新会签。评审闸门、身份分离、预算及人工批准要求沿用原版。
+> GPT仅使用最新可见Astra，最低6.3。具体型号以MODEL_ROUTING.json为准。常规审查medium，讨论及局部复核low，复杂执行和重大风险high，疑难仲裁xhigh。第二轮起优先核对变更、遗留问题和回归，不省略正式终审规定的核验。
+
+> **以下为原版会签信息**
 > **版本：2.2.0**
 > **签署日：2026-11-07**
 > **生效：签署即生效；机器自动化阻断自 P1 实现并通过验收后生效（见 §0.4、§13）**
@@ -11,7 +14,7 @@
 
 ---
 
-## 0. 正式表决
+## 0. 正式表决（历史基线）
 
 ### 0.1 三方表决记录
 
@@ -265,7 +268,7 @@ RBT-6 = ( task_id,
 ```text
 <vendor>/<model>[@<version>][#<instance>]
 例：machine/r0_check@0.1.0
-    codex/gpt-6.2-sol#thread-7f3a
+    codex/gpt-6.3-astra#thread-7f3a
     anthropic/claude-5.5#sess-91c2
 ```
 
@@ -483,7 +486,7 @@ node scripts/r0_check.mjs \
 
 | 角色 | 要求 |
 | :--- | :--- |
-| Drafter | MUST 为 Codex（默认 `codex/gpt-6.2-sol`）；按 §7.5.4 例外 |
+| Drafter | MUST 为 Codex（默认 `codex/gpt-6.3-astra`）；按 §7.5.4 例外 |
 | Signer | MUST 为非 Codex、非作者模型；MUST 独立阅读评审包 |
 | Author | MUST 回避；不得起草、不得签署、不得代写 signer 结论 |
 
@@ -534,18 +537,18 @@ node scripts/r0_check.mjs \
 
 ```yaml
 author_id: deepseek/deepseek-v4.1-flash#sess-abc123
-r2_drafter_id: codex/gpt-6.2-sol#thread-7f3a
+r2_drafter_id: codex/gpt-6.3-astra#thread-7f3a
 r2_signer_id: google/gemini-4-neon-medium#sess-91c2
 ```
 
 #### 7.5.1.1 标准模型路由与配额保护矩阵（2026-12-19 v2.2.4 修订）
 
-为保护 Antigravity 内置稀缺周配额（内置 Claude/GPT 仅作人工点名特批冷备，不入常规轮转；`Gemini Helium` 取代标为前代的 `Hydrogen` 承担 G1 签署与快速执行；`Gemini 4 Carbon` 承担 G3 签署与长程高危终审，`Gemini 4 Neon` 承担 G2 签署与 `xhigh` 备选；Codex 仲裁档同步升级至 `gpt-6.3-astra`），常规任务按以下两条 M4 互斥路径路由（具体现役 model_id 由 `antigravity-bridge/sync-models.mjs` 依据实时目录自动维护于 `.tasks/MODEL_ROUTING.{json,md}`）：
+Antigravity负责目标、范围与独立验收。常规批量任务走路径A，跨工具、复杂调试与长程执行整块交给路径B。GPT仅走Codex订阅桥，不使用内置旧GPT。
 
 | 路由路径 | Author（写代码） | R1 评审 & R2 Drafter | R2 Signer（非 Codex、非作者） |
 | :--- | :--- | :--- | :--- |
-| **路径 A：DSH 写代码**（广度/批量/常规） | `deepseek/deepseek-v4.1-flash` | `codex/gpt-6.2-sol` 或 `codex/gpt-6.3-astra`（`reasoning_effort: high/xhigh`，`role="review"`） | G1：`google/gemini-helium-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
-| **路径 B：Codex 写代码**（核心/深水重构，触发 §7.5.4 例外） | `codex/gpt-6.2-sol` 或 `codex/gpt-6.3-astra`（`reasoning_effort: high/xhigh`，`role="coding"`） | `deepseek/deepseek-v4.1-flash`（`reasoning: high`，并代跑确定性门禁） | G1：`google/gemini-helium-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
+| **路径 A：DSH 写代码**（广度/批量/常规） | `deepseek/deepseek-v4.1-flash` | `codex/gpt-6.3-astra`（`reasoning_effort: medium`，`role="review"`） | G1：`google/gemini-helium-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
+| **路径 B：Codex 写代码**（核心/深水重构，触发 §7.5.4 例外） | `codex/gpt-6.3-astra`（`reasoning_effort: high`，`role="coding"`） | `deepseek/deepseek-v4.1-flash`（`reasoning: high`，并代跑确定性门禁） | G1：`google/gemini-helium-high`<br>G2：`google/gemini-4-neon-medium`<br>G3：`google/gemini-4-carbon-high`（备选 `google/gemini-4-neon-xhigh`） |
 
 #### 7.5.2 硬约束
 
@@ -899,7 +902,7 @@ review:
   r1_required: true
   r2_plan_required: true
   r2_diff_required: true
-  r2_drafter_id: codex/gpt-6.2-sol#thread-7f3a
+  r2_drafter_id: codex/gpt-6.3-astra#thread-7f3a
   r2_signer_id: google/gemini-4-neon-medium#sess-91c2
   signer_policy: "non-codex, non-author, independent-read"
 review_reserve_cny: 0.05
@@ -942,7 +945,7 @@ review_reserve_cny: 0.05
     "reviewer_id": "google/gemini-4-neon-medium#sess-91c2"
   },
   "author_id": "deepseek/deepseek-v4.1-flash#sess-abc123",
-  "drafter_id": "codex/gpt-6.2-sol#thread-7f3a",
+  "drafter_id": "codex/gpt-6.3-astra#thread-7f3a",
   "signer_id": "google/gemini-4-neon-medium#sess-91c2",
   "r2_plan_review_id": "rvw-20261107T141000Z-9f8e7d6c",
   "supersedes": null,

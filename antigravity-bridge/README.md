@@ -144,13 +144,8 @@ Codex CLI 随 ChatGPT.app 分发，**不在 PATH 上**：
 
 认证复用 `~/.codex/auth.json`（ChatGPT 订阅），不需要 API key。桥把它包成两个入口：
 
-- **DSH 侧**：`codex-dispatch.mjs`，默认 `gpt-6.2-sol` + `reasoning=high` + `read-only`；
-  `CODEX_SANDBOX` 可覆盖默认权限，`--sandbox=danger-full-access` 可显式使用已授权的完全访问；
-  `--write` 切 `workspace-write`，`--reasoning=high|xhigh` 控推理深度，`--json` 输出 thread id 与用量，`--resume=<id|last>` 续跑。
-- **Antigravity 侧**：MCP 工具 `codex_task`，已注册在 `~/.gemini/config/mcp_config.json`；
-  `model` 默认 `gpt-6.2-sol`（支持 `gpt-6.3-astra`），`reasoning_effort` 默认 `high`。
-  本机按用户授权在该 server 的 `env` 中设置了 `CODEX_SANDBOX=danger-full-access`；
-  每次调用仍可用 `sandbox=read-only|workspace-write|danger-full-access` 覆盖。
+- DSH用`codex-dispatch.mjs`，Antigravity用`codex_task`。只使用最新Astra（最低6.3）。只读默认review=medium，讨论discussion与局部复核recheck=low，复杂编码coding和hard-logic=high，仲裁arbiter=xhigh。升档用`--reason`或`escalation_reason`简记原因。
+- 运行`node antigravity-bridge/codex-usage.mjs 7`查看近7日桥接调用，按项目、线程、角色与推理强度核对。数据留在本地`.tasks/runs/codex-usage/`，不记录提示词和回答。
 
 新任务现在保存为持久 Codex CLI 会话，不再添加 `--ephemeral`。MCP 返回 JSON 文本，
 其中包括 `answer`、`threadId`、`desktopUrl`、`sandbox`、`exitCode` 和 `durationMs`。
@@ -176,12 +171,12 @@ Codex CLI 随 ChatGPT.app 分发，**不在 PATH 上**：
 原 Codex MCP 配置中的三项失效代理已移除。失败时保留上游报错及会话 ID，便于定位和续跑。
 
 ```bash
-node antigravity-bridge/codex-dispatch.mjs --reasoning=high --json "review src/auth.ts and list real bugs"
-node antigravity-bridge/codex-dispatch.mjs --model=gpt-6.3-astra --reasoning=xhigh --read-only "minimal repro: ..."
+node antigravity-bridge/codex-dispatch.mjs --role=review --json "review src/auth.ts and list real bugs"
+node antigravity-bridge/codex-dispatch.mjs --role=arbiter --read-only "minimal repro: ..."
 node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/to/repo "implement X and run the tests"
 ```
 
-注意：每次调用有约 1.7–2.5 万输入 token 的固定开销（用户规则/上下文），只用于 10 分钟以上的深活或仲裁，不要拿它问小事。
+Token按CLI原始读数记录，不直接折算订阅额度。
 
 ## 工作原理
 
@@ -247,7 +242,7 @@ node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=/path/
   - `workspaces`：仓库别名映射，例如`{ "my-app": { "path": "/path/to/repo", "allowWrite": true } }`（常规对话默认只读；写操作必须走`@write`隔离分支与飞书确认卡）
   - `triageEngine`：默认分诊引擎（`antigravity` / `dsh` / `codex`）
   - `schedules`：定时巡检列表（`[{ "id": "daily-brief", "cron": "0 9 * * *", "workspace": "default", "prompt": "..." }]`）
-- **默认引擎选型**：Antigravity使用`gemini-helium-high`（`auto` + `decompose`），Codex使用`gpt-6.3-astra`（`high`），DSH使用`deepseek-flash`（`high`）。
+- **默认引擎选型**：Antigravity使用`gemini-helium-high`（`auto` + `decompose`），Codex使用最新Astra并按角色选档，DSH使用`deepseek-flash`（`high`）。
 - **指令格式**：私聊直接发送问题即可；支持可选前缀：
   - `@repo:<别名>`、`@engine:dsh|codex|antigravity`、`@model:<型号>`（未写`@engine:`时按型号名自动识别引擎）、`@mode:ask|review|code`
   - `@write`（等同`@mode:code`）：创建独立`git worktree`（`feishu/<taskId>`分支），后台完成`R2-PLAN`独立评审后向飞书发**1张**写授权确认卡；执行后跑验收命令并由独立签署方完成`R2-DIFF`验签，再提供隔离分支提交确认（不碰主分支、不自动`push`）。

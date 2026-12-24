@@ -3,98 +3,34 @@ name: dsh-dispatch
 description: 用 .tasks/ 文件总线和 dsh_task 在 Antigravity 与 DSH 之间派单协作。适用于多文件重构、批量修改、全仓/长文分析、需要跑测试闭环的编码任务，以及 Antigravity 调用 DSH、DSH 接单执行、卡住时升级模型、跨厂商评审、清理任务队列。触发词：派单、dispatch、dsh_task、.tasks、多 agent、批量重构、外包给 DSH、Antigravity 调 DSH、写任务单。
 ---
 
-# DSH 派单协作（双平面 + 文件总线）
+# 三方协作（第一阶段）
 
-## 0. 先判断要不要用
+## 选择执行方
 
-- `≤3` 个文件、边界清晰的代码修改，或需要浏览器/UI 多模态验证 → **直接在 Antigravity（`Orchestrator (Neon)` 或 `Gemini Helium High`）就地闭环**，不要走派单。
-- 多文件、可并行、要跑测试闭环、超长文档、或需跨厂商 R1/R2 评审 → 走本流程。
+- Antigravity是主工作台。Gemini与用户定目标、范围、验收标准，负责创意、视觉判断、交接与最终核验。简单、边界清晰的任务就地完成。需要浏览器或文件少，不代表执行简单。
+- 数量、格式、文件完整性等机械核验先用脚本。DSH负责批量修改、全仓扫描、材料提取、数据一致性、测试与证据整理。日常讨论、创作和简单自检按需选一方处理，不自动追加GPT审查。用户点名GPT或存在关键论证、工程风险时再调用。正式写任务的必需评审照常执行。
+- 多轮调试、跨工具状态、异常恢复及复杂工程由Codex整块接手。Antigravity因执行困难连续两次未完成且能清晰交接时，也按此处理。交接前确认原写者已停止，给出当前文件、已完成项、失败证据、约束与验收标准。Codex负责内部拆解、执行、测试和修复，返回变更、证据、未验证项。Antigravity不逐步重派或重复执行。
 
-## 1. 先确认你是谁
+## 正式派单
 
-- **Antigravity（驾驶舱 / 签署方）**：拆需求、写任务单、归档 `.tasks/reviews/`、独立签署 `R2`。不在对话里贴大段源码；G1 签署用 `Gemini Helium (High)`，G2 用 `Gemini 4 Neon (Medium)`，G3 高危终审/仲裁用 `Gemini 4 Carbon (High)`（取代已退场的 `Argon`；需 `xhigh` 时可退回 `Gemini 4 Neon (XHigh)`）。
-- **DSH（高吞吐执行引擎，统一 `deepseek-v4.1-flash`）**：读任务单、在允许白名单/worktree 内改代码、跑确定性门禁、写结果文件。不重复规划，不并发调用 `dsh_task`；Codex 写码时负责跑门禁并起草 R1/R2。
-- **Codex（攻坚写码 + 主力审查官，`gpt-6.2-sol` / `gpt-6.3-astra`，`reasoning_effort=high/xhigh`）**：主动承担高难模块写码（`workspace-write`）、R1/R2 深度审查与死锁仲裁（`read-only`）。
+1. 读项目的`.tasks/CONSTITUTION.md`和`.tasks/DISPATCH_SPEC_V2_2.md`。Antigravity按`.tasks/TEMPLATE.md`建任务单，明确目标、验收命令、文件白名单、禁区和回滚。G0只读按原规范。G1–G3写任务依次执行R0、R1、R2-PLAN、实施、确定性验证、R2-DIFF，R2两段分别留证，G3追加人工批准。
+2. 路径A由DSH写，Codex独立做R1、起草两阶段R2。路径B由Codex写，DSH独立做R1、执行门禁并起草两阶段R2，不再追加GPT自审。两条路径均由非作者Gemini独立查阅原始证据并签署。作者回避、跨厂商审查、单文件单写者、审查只读。DSH只写允许的工作区和结果单，不写`.tasks/reviews/**`，由Antigravity归档。
+3. 仅在批准的独立worktree内写入。遵守预算、步数、超时与冻结规则。单次DSH任务最多10分钟，批量并发由DSH内部处理。先跑适用的lint、类型检查、测试及diff。变更基线或范围回R0，计划变化回R1，diff变化重做R2-DIFF。不得复用失效PASS。
+4. 失败先查退出状态和日志。超时不等于已停止，确认后才能重试。网络、限流、权限、文件及工具问题先修环境，不升级推理。可恢复的故障同任务用原session_id或threadId续跑一次，仍失败再按实际原因交接。遇到writer-held先核查活动会话，不向占用中的会话重复派单。
 
-## 2. 五步流程
+## Codex调用与复审
 
-1. Antigravity 按 `.tasks/TEMPLATE.md` 写 `.tasks/task-<id>.md`，完成 R0/R1/R2-PLAN 前置评审。
-2. 常规/批量任务调 `dsh_task`；复杂业务逻辑、跨模块核心重构或深水算法直接调 `codex_task`（`workspace-write`, `high/xhigh`, 或 `role="coding"`）或 `codex-dispatch.mjs --write` 在 worktree 内完成实现。
-3. DSH 先读 `.tasks/CONSTITUTION.md`，改代码（或合入 Codex patch）并跑确定性门禁，把结果写到 `.tasks/task-<id>.result.md`；始终只读 `.tasks/reviews/**`。
-4. 评审分权（M4 作者回避，**0 消耗内置 Claude/GPT**）：
-   - **路径 A（DSH 写代码）**：Codex（`role="review"` / `gpt-6.2-sol` / `gpt-6.3-astra`，`high/xhigh`）做 R1 评审并起草 R2；Antigravity（G1 `gemini-helium-high` / G2 `gemini-4-neon-medium` / G3 `gemini-4-carbon-high`，备选 `gemini-4-neon-high`）独立核验并签 PASS。
-   - **路径 B（Codex 写代码）**：DSH（`deepseek-v4.1-flash`，`high`）跑门禁并起草 R2；Antigravity（G1 `gemini-helium-high` / G2 `gemini-4-neon-medium` / G3 `gemini-4-carbon-high`，备选 `gemini-4-neon-high`）独立核验并签 PASS。
-5. 通过 → 归档；失败 → 带原 `session_id` / `threadId` 续跑一次；仍不收敛 → 按 §5 升级。
-
-## 3. 任务单必须有四件事
-
-目标、验收命令、允许改动的文件白名单、禁止触碰的范围。**不贴大段源码**——DSH/Codex 自己会读。
-
-## 4. 路由（按任务形状，不按等级）
+- GPT只走最新Astra（最低6.3），不回退旧模型。Antigravity用`codex_task`，DSH审查从协作仓库运行`node antigravity-bridge/codex-dispatch.mjs --role=review --read-only --cwd=<项目> "审查目标"`。优先使用桥接以便分档和统计。模型传auto，显式指定role，通常省略推理参数。
+- 讨论discussion、局部复核recheck用low；常规review用medium；复杂执行coding和重大架构、安全、关键论证hard-logic用high；疑难仲裁arbiter才用xhigh。常规角色升至high/xhigh时通过`escalation_reason`或CLI的`--reason`记录简短原因。不得因复审次数增加自动升级。
+- 只读调用显式传`sandbox=read-only`。编码传`role=coding`和`sandbox=workspace-write`。不要传密钥、整仓源码或整段历史。首轮给目标、验收标准、相关路径和diff、测试证据、待判断问题。证据不足再扩大范围。输出只列问题、依据、严重度、修复建议及必要裁决。
+- 第二轮用原线程和`role=review`核对上轮问题、改动与关联风险。第三轮起局部复核用`role=recheck`，必要时medium。架构变化或重大回归再扩大范围。正式终审仍核验完整diff、测试、范围、预算与回滚。
+- 运行`node antigravity-bridge/codex-usage.mjs 7`查看近7天桥接记录。按线程区分轮次，Token原始读数不等于订阅额度。后台桥接调用受`~/.agents-workflow/codex-budget.json`日/周次数与有效Token硬上限保护（不影响手动打开的Codex），触发`CODEX_BUDGET_EXCEEDED`时立即停止自动重试并汇报用户。路由快照由`sync-models.mjs`更新，跨端一致性用`node antigravity-bridge/check-runtime-consistency.mjs`校验，队列维护用`scripts/dispatch-maintain.sh status`。
 
 <!-- AUTO_MODEL_ROUTING:START -->
 ### 自动同步路由快照（由 `sync-models.mjs` 自动维护，勿手改此区块）
 
-- **Antigravity**：拆单/G1=`gemini-helium-high` ｜ 就地闭环(≤3文件)=`gemini-pro-orchestrator-neon` ｜ 复杂长程编排=`gemini-pro-orchestrator` ｜ G2=`gemini-4-neon-medium` ｜ G3/终审/仲裁=`gemini-4-carbon-high`
+- **Antigravity**：拆单/G1=`gemini-helium-high` ｜ 简单任务=`gemini-pro-orchestrator-neon` ｜ 复杂任务定向=`gemini-pro-orchestrator` ｜ G2=`gemini-4-neon-medium` ｜ G3/终审/仲裁=`gemini-4-carbon-high`
 - **DSH**：全线执行/门禁=`deepseek-v4.1-flash`（`deepseek-flash`） ｜ 1M长文档=`kimi-k3.1-pro`
-- **Codex**：主力编码/R1-R2=`gpt-6.2-sol`（`high`） ｜ 死锁仲裁=`gpt-6.3-astra`（`xhigh`）
-- **动态调用**：`antigravity_task` 支持 `role`（`g1-signer` / `g2-signer` / `g3-signer` / `orchestrator` / `orchestrator-neon`），`codex_task` 支持 `role`（`coding` / `arbiter`）与 `model: "auto"`，退场模型（如 `argon`）会自动路由至最优替代。
+- **Codex**：复杂执行=`gpt-6.3-astra`（`high`） ｜ 常规审查=medium ｜ 局部复核与讨论=low ｜ 死锁仲裁=`gpt-6.3-astra`（`xhigh`）
+- **动态调用**：`antigravity_task` 支持 `role`（`g1-signer` / `g2-signer` / `g3-signer` / `orchestrator` / `orchestrator-neon`），`codex_task` 支持 `role`（coding / review / recheck / discussion / hard-logic / arbiter）与 `model: "auto"`，退场模型（如 `argon`）会自动路由至最优替代。
 <!-- AUTO_MODEL_ROUTING:END -->
-
-| 任务形状 | 谁 |
-| --- | --- |
-| 就地闭环（`≤3` 文件、边界清晰、UI/浏览器多模态） | Antigravity（`Orchestrator (Neon)` 或 `gemini-helium-high`）；超长程复杂闭环用 `Orchestrator (Carbon)`（`gemini-pro-orchestrator`） |
-| 需求拆解、仓库探索、写任务单、归档评审证据 | Antigravity（`gemini-helium-high`） |
-| 全仓扫描、批量单测、常规业务模块、跑确定性门禁 | DSH 全线统一 **`deepseek-v4.1-flash`**（账号池 `deepseek-flash`，工具循环 `reasoning: low`） |
-| 1M 长文档综合 | DSH（`kimi-k3.1-pro`）或 Antigravity（`gemini-4-carbon-high` / `gemini-helium-high` / 强逻辑对齐用 `gemini-4-neon-medium`） |
-| 复杂业务逻辑、跨模块重构、深水算法（主动下场写码） | Codex（`role="coding"` / `gpt-6.2-sol` / `gpt-6.3-astra`，`reasoning_effort=high/xhigh`，`--write` / `workspace-write`） |
-| R1 同行评审 & R2 报告起草（Drafter） | 主力 Codex（`role="review"` / `gpt-6.2-sol` / `gpt-6.3-astra`，`high/xhigh`）；Codex 为作者时改由 DSH（`deepseek-v4.1-flash`，`high`） |
-| R2 正式签署（Signer，非 Codex、非作者） | G1：`google/gemini-helium-high`；G2：`google/gemini-4-neon-medium`；G3：**`google/gemini-4-carbon-high`**（取代 Argon；需 `xhigh` 时可选 `gemini-4-neon-xhigh`；内置 `claude-opus-5-5-high` / `sonnet-5-5-high` 仅限人工点名特批冷备） |
-| 卡死仲裁 | `codex_task` 调 `role="arbiter"`（**`gpt-6.3-astra`**，`high/xhigh`，`<3K` 最小复现，`read-only`）或 Antigravity `role="arbiter"`（**`gemini-4-carbon-high`** / `gemini-4-neon-xhigh`） |
-
-## 4.5 Codex（GPT-6.2 Sol / 6.3 Astra）怎么调
-
-Codex CLI 不在 PATH 上，桥已经封装好：
-
-- **DSH 侧（会改文件的核心编码/夜班）**
-  `node antigravity-bridge/codex-dispatch.mjs --write --reasoning=high --cwd=<repo> --timeout=900 "<任务>"`
-  高难逻辑加 `--model=gpt-6.3-astra --reasoning=xhigh`；产出在 worktree 落盘后由 DSH 跑确定性门禁并写 `.result.md`。
-- **Antigravity 侧（写码 / R1 & R2 审查 / 仲裁）**
-  调 MCP 工具 `codex_task`：`model` 选 `gpt-6.2-sol` 或 `gpt-6.3-astra`，`reasoning_effort` 设为 `high` 或 `xhigh`；审查/仲裁用 `sandbox=read-only`（只给最小复现或 diff 路径），直接改代码用 `sandbox=workspace-write`（仅限独立 worktree）。
-- **模型分工**：`gpt-6.2-sol` 是主力（复杂重构、深水实现、R1/R2 深度审查）；`gpt-6.3-astra` 主攻高难推理实现、硬骨头审查与死锁仲裁。
-- **成本提醒**：每次调用固定加载约 1.7–2.5 万输入 token（用户规则/上下文），不要拿它做琐碎小改。
-- **续跑**：失败时用返回的 `threadId`：`--resume=<id>` 或 `codex_task` 的 `resume` 参数。
-
-## 5. 失败升级阶梯（必须逐级）
-
-1. 先跑确定性门禁：`lint → typecheck → test → diff`，不要先换模型。
-2. 同一模型带 `session_id` / `threadId` 重试一次。
-3. DSH `deepseek-v4.1-flash` 仍不收敛 → 升级 Codex（`gpt-6.2-sol` / `gpt-6.3-astra`，`reasoning_effort=high/xhigh`）接管修复或给出最小复现破局方案。
-4. 顶配只做**判断**：给 `<3K` 最小复现，让 `gpt-6.3-astra`（`xhigh`）或 `gemini-4-neon-high`（`xhigh`）出方案，再交回执行端落地。
-
-## 6. 硬规则
-
-- 单次 `dsh_task` 控制在 **10 分钟**内；长任务拆单。
-- 并发只在 DSH 内部用 workflow/subagent 做；不要从 Antigravity 连发多个 `dsh_task`。
-- 同一文件同一时刻只有一个写者；评审方只读。
-- 生成者不自评；评审必须换厂商。
-- 机械活 `reasoningEffort` 用 low/medium；只有架构推演才 high。
-
-## 7. 会话被占用（writer-held）
-
-向桌面端正开着的会话注入会得到 `session/writer-held`。桥会自动换新会话，返回文本以 `[bridge] …` 开头并给出新 session id——用那个 id 续跑，或继续用 `.tasks/` 交接。**不要把活跃会话当消息总线。**
-
-## 8. 维护（每周 / 每月）
-
-- 每周：`scripts/dispatch-maintain.sh status` 看队列并自动刷新 `.tasks/MODEL_ROUTING.{json,md}`，`archive` 归档 14 天前的任务，`scripts/backup.sh` 提交备份。
-- 自动适应：MCP 桥与 `scripts/dispatch-maintain.sh sync-models` 会读取实时 `GetCascadeModelConfigData` 与 `~/.codex/models_cache.json`，新模型上线或旧模型退场时自动更新路由快照；也可查阅 `.tasks/MODEL_ROUTING.md`。
-
-## 9. 交付前自检
-
-- [ ] 任务单四件事齐全
-- [ ] prompt 里没有大段源码
-- [ ] 单任务 < 10 分钟
-- [ ] 先跑了确定性门禁
-- [ ] 写作用域无重叠
-- [ ] 评审者与生成者不同厂商
-- [ ] 调 Codex 时只给最小上下文/最小复现

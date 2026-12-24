@@ -3,6 +3,7 @@
 // The CLI is not on PATH; it ships at
 //   /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
 // and authenticates through ~/.codex/auth.json (ChatGPT subscription).
+import { assertCodexBackgroundBudget, recordCodexUsage } from './codex-usage.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,9 +15,8 @@ const APP_CLI = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/code
 const initialCodex = resolveCodexSelection({ role: 'coding' });
 export const DEFAULT_MODEL = initialCodex.defaults.coding;
 export const ARBITER_MODEL = initialCodex.defaults.arbiter;
-export const DEFAULT_REASONING_EFFORT = 'high';
 export const DEFAULT_SANDBOX = process.env.CODEX_SANDBOX || 'read-only';
-export const VALID_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'ultra', 'persistent', 'max'];
+export const VALID_REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 
 export function codexBinary() {
   if (process.env.CODEX_BIN) return process.env.CODEX_BIN;
@@ -33,7 +33,7 @@ export function codexBinary() {
  * @param {'coding'|'review'|'arbiter'|'hard-logic'|'auto'} [options.role] semantic role for auto-selection
  * @param {boolean} [options.autoUpgrade] auto-upgrade older visible slug to newest in lineage
  * @param {boolean} [options.fixedSelection] use an already resolved formal selection verbatim
- * @param {'low'|'medium'|'high'|'xhigh'|'ultra'|'persistent'|'max'} [options.reasoningEffort] default high
+ * @param {'low'|'medium'|'high'|'xhigh'} [options.reasoningEffort] role default
  * @param {'read-only'|'workspace-write'|'danger-full-access'} [options.sandbox] default read-only
  * @param {number} [options.timeoutMs]
  * @param {string|null} [options.resume] thread id, or 'last'
@@ -44,31 +44,31 @@ export function runCodex({
   cwd = process.cwd(),
   model,
   role,
-  autoUpgrade = false,
+  escalationReason, taskId, source = 'cli',
   fixedSelection = false,
-  reasoningEffort = process.env.CODEX_REASONING_EFFORT || DEFAULT_REASONING_EFFORT,
+  reasoningEffort,
   sandbox = DEFAULT_SANDBOX,
   timeoutMs = 15 * 60 * 1000,
   resume = null,
 } = {}) {
-  const selection = fixedSelection ? { model, reasoningEffort } : resolveCodexSelection({
+  const selection = resolveCodexSelection({
     model,
     role,
     reasoningEffort,
-    autoUpgrade,
+    sandbox, escalationReason,
   });
+  if (fixedSelection && (selection.model !== model || selection.reasoningEffort !== reasoningEffort)) {
+    throw new Error('pinned Codex selection no longer allowed; re-plan before resuming');
+  }
   const resolvedModel = selection.model;
   const resolvedEffort = selection.reasoningEffort;
 
   return new Promise((resolve, reject) => {
     if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('prompt must be a non-empty string');
-    if (fixedSelection && (typeof resolvedModel !== 'string' || !resolvedModel.trim()
-      || typeof resolvedEffort !== 'string' || !/^[a-z]+$/.test(resolvedEffort))) {
-      throw new Error('invalid fixed Codex selection');
-    }
     if (!['read-only', 'workspace-write', 'danger-full-access'].includes(sandbox)) throw new Error('invalid sandbox');
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) throw new Error('invalid timeoutMs');
     if (resume !== null && (typeof resume !== 'string' || !resume.trim() || resume.startsWith('-'))) throw new Error('invalid resume session ID');
+    assertCodexBackgroundBudget();
     const workdir = mkdtempSync(path.join(tmpdir(), 'codex-run-'));
     const outFile = path.join(workdir, 'last-message.txt');
     const args = ['exec'];
@@ -143,12 +143,24 @@ export function runCodex({
         usage,
         model: resolvedModel,
         reasoningEffort: resolvedEffort,
+        role: selection.role,
         sandbox,
         exitCode: code,
         durationMs: Date.now() - startedAt,
         stderrTail: stderr.trim().slice(-2000),
       };
       const failed = timedOut || code !== 0 || failures.length > 0;
+      try {
+        recordCodexUsage({
+          source, cwd, taskId: taskId || null, threadId: thread || (resume === 'last' ? null : resume),
+          resumed: Boolean(resume), model: resolvedModel, role: selection.role, reasoningEffort: resolvedEffort,
+          escalationReason: selection.escalationReason, usage, durationMs: result.durationMs,
+          status: timedOut ? 'timed_out' : failed ? 'failed' : 'completed',
+        });
+      } catch (error) {
+        result.usageWarning = 'usage log unavailable: ' + error.code;
+        console.error(result.usageWarning);
+      }
       if (!failed) { resolve(result); return; }
       const reason = timedOut
         ? `timed out after ${Math.round(timeoutMs / 1000)}s`

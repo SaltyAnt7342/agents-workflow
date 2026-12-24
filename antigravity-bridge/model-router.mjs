@@ -480,79 +480,34 @@ export function readCodexCatalog(cachePath = DEFAULT_CODEX_MODELS_CACHE) {
 }
 
 export function resolveCodexSelection({
-  model,
-  role,
-  reasoningEffort,
-  autoUpgrade = false,
-  catalog = null,
+  model, role, reasoningEffort, escalationReason, sandbox = 'read-only', catalog = null,
 } = {}) {
-  const cat = catalog || readCodexCatalog();
-  const visible = cat.models || [];
-  const topSol = visible.find((m) => m.lineage === 'sol') || visible[0];
-  const topAstra = visible.find((m) => m.lineage === 'astra') || visible[0];
-
-  const defaultCoding = topSol?.slug || 'gpt-6.2-sol';
-  const defaultArbiter = topAstra?.slug || 'gpt-6.3-astra';
-
-  const rawModel = typeof model === 'string' ? model.trim() : '';
-  const normalizedRole = String(role || '').trim().toLowerCase();
-  const lowerModel = rawModel.toLowerCase();
-
-  let chosenSlug = defaultCoding;
-  let reason = 'default coding/review model';
-  let upgradedFrom = null;
-
-  if (!rawModel || lowerModel === 'auto' || lowerModel === 'default' || lowerModel === 'coding' || lowerModel === 'sol') {
-    if (normalizedRole === 'arbiter' || normalizedRole === 'hard-logic' || normalizedRole === 'astra') {
-      chosenSlug = defaultArbiter;
-      reason = `role "${normalizedRole}" -> highest-priority Astra arbiter`;
-    } else {
-      chosenSlug = defaultCoding;
-      reason = normalizedRole ? `role "${normalizedRole}" -> highest-priority Sol coding/review` : 'auto-selected highest-priority Sol model';
-    }
-  } else if (lowerModel === 'arbiter' || lowerModel === 'astra') {
-    chosenSlug = defaultArbiter;
-    reason = `alias "${rawModel}" -> highest-priority Astra arbiter`;
-  } else {
-    const found = visible.find((m) => m.slug.toLowerCase() === lowerModel);
-    if (found) {
-      if (autoUpgrade && found.upgrade && found.upgrade !== found.slug) {
-        chosenSlug = found.upgrade;
-        upgradedFrom = found.slug;
-        reason = `auto-upgraded "${found.slug}" -> "${found.upgrade}" via models_cache`;
-      } else if (autoUpgrade && found.lineage === 'sol' && topSol && topSol.priority < found.priority) {
-        chosenSlug = topSol.slug;
-        upgradedFrom = found.slug;
-        reason = `auto-upgraded "${found.slug}" -> newer "${topSol.slug}"`;
-      } else if (autoUpgrade && found.lineage === 'astra' && topAstra && topAstra.priority < found.priority) {
-        chosenSlug = topAstra.slug;
-        upgradedFrom = found.slug;
-        reason = `auto-upgraded "${found.slug}" -> newer "${topAstra.slug}"`;
-      } else {
-        chosenSlug = found.slug;
-        reason = 'explicit visible Codex model';
-      }
-    } else {
-      chosenSlug = rawModel;
-      reason = 'explicit Codex model (unlisted in local cache)';
-    }
-  }
-
-  const chosenEntry = visible.find((m) => m.slug === chosenSlug);
-  const requestedEffort = reasoningEffort || (normalizedRole === 'arbiter' ? 'xhigh' : 'high');
-  let finalEffort = requestedEffort;
-  if (chosenEntry?.supportedReasoningLevels?.length > 0 && !chosenEntry.supportedReasoningLevels.includes(requestedEffort)) {
-    finalEffort = chosenEntry.supportedReasoningLevels.includes('high')
-      ? 'high'
-      : chosenEntry.defaultReasoningLevel || chosenEntry.supportedReasoningLevels[0];
-  }
-
+  // Ignore catalogue priority for GPT: a higher-priority Sol or older Astra is never eligible.
+  const visible = (catalog || readCodexCatalog()).models || [];
+  const floor = 'gpt-6.3-astra';
+  const chosen = visible.map(m => m.slug).filter(s => /^gpt-\d+\.\d+-astra$/.test(s))
+    .reduce((best, s) => s.localeCompare(best, 'en', { numeric: true }) > 0 ? s : best, floor);
+  const raw = String(model || '').trim().toLowerCase();
+  const alias = ['arbiter','hard-logic','coding','review','recheck','discussion'].includes(raw) ? raw : null;
+  const resolvedRole = role && role !== 'auto' ? role
+    : alias || (sandbox === 'read-only' ? 'review' : 'coding');
+  const defaults = { review:'medium', discussion:'low', recheck:'low', coding:'high', 'hard-logic':'high', arbiter:'xhigh' };
+  if (!Object.hasOwn(defaults, resolvedRole)) throw new Error('invalid Codex role');
+  const baseline = defaults[resolvedRole];
+  const levels = ['low','medium','high','xhigh'];
+  const requested = reasoningEffort || baseline;
+  if (!levels.includes(requested)) throw new Error('unsupported Codex effort: use low, medium, high or xhigh');
+  const reason = typeof escalationReason === 'string' ? escalationReason.trim().slice(0,160) : '';
+  const needsReason = levels.indexOf(requested) >= 2 && levels.indexOf(requested) > levels.indexOf(baseline);
+  const effort = needsReason && !reason ? baseline : requested;
+  const supported = visible.find(m => m.slug === chosen)?.supportedReasoningLevels;
+  if (supported?.length && !supported.includes(effort)) throw new Error(chosen + ' does not support ' + effort);
   return {
-    model: chosenSlug,
-    reasoningEffort: finalEffort,
-    upgradedFrom,
-    reason,
-    defaults: { coding: defaultCoding, arbiter: defaultArbiter },
+    model: chosen, role: resolvedRole, reasoningEffort: effort,
+    escalationReason: reason || (resolvedRole === 'arbiter' ? 'arbitration' : resolvedRole === 'hard-logic' ? 'complex logic' : null),
+    upgradedFrom: raw && raw !== chosen && !alias && !['default','auto','astra'].includes(raw) ? raw : null,
+    reason: needsReason && !reason ? 'unjustified escalation capped at role default' : 'latest Astra only',
+    defaults: { coding: chosen, arbiter: chosen },
   };
 }
 

@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
+import { resolveCodexSelection } from './model-router.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCodex } from './codex-lib.mjs';
@@ -283,14 +284,13 @@ export function createDefaultExecutors() {
       }
     },
 
-    async codex({ prompt, cwd, resume, model, sandbox = 'read-only', timeoutMs = 450_000 }) {
+    async codex({ prompt, cwd, resume, model, role, taskId, sandbox = 'read-only', timeoutMs = 450_000 }) {
       const effectiveSandbox = sandbox === 'workspace-write' ? 'workspace-write' : 'read-only';
       const res = await runCodex({
         prompt,
         cwd,
         resume,
-        model: model || 'gpt-6.3-astra',
-        reasoningEffort: 'high',
+        model, role, taskId, source: 'feishu',
         sandbox: effectiveSandbox,
         timeoutMs,
       });
@@ -360,6 +360,7 @@ function buildFollowUpPrompt({ userText, workspace }) {
 
 function buildTriagePrompt({ userText, workspace, triageEngine }) {
   const lines = [
+    'Use scripts or DSH for mechanical checks. For independent Codex review supply relevant paths, acceptance criteria, test results and outstanding issues. On recheck focus on changes and regressions.',
     'Analyze this incoming Feishu request in READ-ONLY mode and decide the best execution route.',
     `Workspace: alias="${workspace.alias}" path="${workspace.path}".`,
     'If the task is a straightforward question, repository summary, market/web lookup (if available), or quick inspection you can answer right now in read-only mode, just answer it concisely in Chinese.',
@@ -700,6 +701,7 @@ export class FeishuGateway {
     try {
       this.store.updateMessage(messageId, { status: 'running', workspaceAlias: workspace.alias });
       const chosenEngine = resumeEngine || directive.engine || (directive.mode === 'review' ? 'codex' : this.config.triageEngine);
+      if (chosenEngine === 'codex' && directive.model) directive.model = resolveCodexSelection({model: directive.model}).model;
       const modelTag = directive.model ? ` [${directive.model}]` : '';
       const sessionKey = `${chosenEngine}:${workspace.alias}:${directive.model || 'default'}`;
 

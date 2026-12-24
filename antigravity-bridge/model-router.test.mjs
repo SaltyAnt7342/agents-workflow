@@ -186,18 +186,18 @@ test('Antigravity router automatically adopts newly released higher-generation m
   assert.equal(resolveAntigravitySelection({ role: 'g3-signer', catalog: quotaAwareCatalog }).model, 'gemini-4-carbon-high');
 });
 
-test('Codex router dynamically tracks newest visible Sol/Astra models from models_cache', () => {
+test('Codex router requires latest Astra for every role from models_cache', () => {
   const mockCache = parseCodexCatalog({
     models: [
       { slug: 'gpt-reserve', visibility: 'hide', priority: 0, supported_reasoning_levels: [{ effort: 'high' }] },
       { slug: 'gpt-6.3-sol', display_name: 'GPT-6.3-Sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'high' }, { effort: 'xhigh' }] },
-      { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3-Astra', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'high' }, { effort: 'xhigh' }] },
+      { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3-Astra', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }] },
       { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list', priority: 3, supported_reasoning_levels: [{ effort: 'high' }] },
     ],
   });
 
   const coding = resolveCodexSelection({ role: 'coding', catalog: mockCache });
-  assert.equal(coding.model, 'gpt-6.3-sol');
+  assert.equal(coding.model, 'gpt-6.3-astra');
   assert.equal(coding.reasoningEffort, 'high');
 
   const arbiter = resolveCodexSelection({ role: 'arbiter', catalog: mockCache });
@@ -205,7 +205,7 @@ test('Codex router dynamically tracks newest visible Sol/Astra models from model
   assert.equal(arbiter.reasoningEffort, 'xhigh');
 
   const upgraded = resolveCodexSelection({ model: 'gpt-6.2-sol', autoUpgrade: true, catalog: mockCache });
-  assert.equal(upgraded.model, 'gpt-6.3-sol');
+  assert.equal(upgraded.model, 'gpt-6.3-astra');
   assert.equal(upgraded.upgradedFrom, 'gpt-6.2-sol');
 });
 
@@ -221,7 +221,7 @@ test('syncModels idempotently writes MODEL_ROUTING.{json,md}, SKILL managed bloc
   writeFileSync(codexCachePath, JSON.stringify({
     models: [
       { slug: 'gpt-6.3-sol', display_name: 'GPT-6.3-Sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'high' }] },
-      { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3-Astra', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'high' }, { effort: 'xhigh' }] },
+      { slug: 'gpt-6.3-astra', display_name: 'GPT-6.3-Astra', visibility: 'list', priority: 2, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }, { effort: 'xhigh' }] },
     ],
   }), 'utf8');
 
@@ -240,10 +240,10 @@ test('syncModels idempotently writes MODEL_ROUTING.{json,md}, SKILL managed bloc
   const routingJson = JSON.parse(readFileSync(path.join(ws, '.tasks', 'MODEL_ROUTING.json'), 'utf8'));
   assert.equal(routingJson.roles.antigravity.g3Signer, 'gemini-4-carbon-high');
   assert.equal(routingJson.roles.antigravity.orchestratorHard, 'gemini-pro-orchestrator');
-  assert.equal(routingJson.roles.codex.codingAndReview, 'gpt-6.3-sol');
+  assert.equal(routingJson.roles.codex.codingAndReview, 'gpt-6.3-astra');
   assert.equal(routingJson.roles.codex.arbiter, 'gpt-6.3-astra');
   assert.ok(readFileSync(skillPath, 'utf8').includes('gemini-4-carbon-high'));
-  assert.ok(readFileSync(dshPatchPath, 'utf8').includes('model: gpt-6.3-sol'));
+  assert.ok(readFileSync(dshPatchPath, 'utf8').includes('model: gpt-6.3-astra'));
 
   // Second run with no changes must be a complete no-op
   const second = await syncModels({
@@ -394,4 +394,23 @@ test('Helium (unversioned modelId) supersedes Hydrogen precursor for fast-execut
   assert.ok(md.includes('Helium 分流'));
   assert.ok(!md.includes('Hydrogen 分流'));
   assert.ok(md.includes('已探测前代模型'));
+});
+
+test('phase one: Astra floor, numeric upgrades and scoped effort', () => {
+  const catalog = { models: [{slug:'gpt-6.2-astra'}, {slug:'gpt-6.3-sol'}] };
+  const route = o => resolveCodexSelection({ catalog, ...o });
+  for (const model of ['sol','gpt-6.2-sol','gpt-6.2-astra','auto','gpt-6.3-astra']) {
+    assert.equal(route({ model }).model, 'gpt-6.3-astra');
+  }
+  catalog.models.push({slug:'gpt-6.9-astra'}, {slug:'gpt-6.10-astra'});
+  assert.equal(route({role:'review'}).model, 'gpt-6.10-astra');
+  for (const [role, expected] of [['review','medium'],['discussion','low'],['recheck','low'],['coding','high'],['arbiter','xhigh'],['hard-logic','high']]) {
+    assert.equal(route({role}).reasoningEffort, expected);
+  }
+  assert.equal(route({sandbox:'read-only'}).reasoningEffort,'medium');
+  assert.equal(route({sandbox:'workspace-write'}).reasoningEffort,'high');
+  assert.equal(route({role:'review', reasoningEffort:'high'}).reasoningEffort,'medium');
+  assert.equal(route({role:'review', reasoningEffort:'high', escalationReason:'cross-module risk'}).reasoningEffort,'high');
+  assert.equal(route({role:'review', reasoningEffort:'low'}).reasoningEffort,'low');
+  assert.equal(route({role:'recheck', reasoningEffort:'medium'}).reasoningEffort,'medium');
 });

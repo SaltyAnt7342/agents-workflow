@@ -2,7 +2,7 @@
 // Antigravity. Creates persistent sessions and returns IDs for follow-up calls.
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { runCodex, DEFAULT_MODEL, ARBITER_MODEL, DEFAULT_REASONING_EFFORT, DEFAULT_SANDBOX } from './codex-lib.mjs';
+import { runCodex, DEFAULT_MODEL, DEFAULT_SANDBOX } from './codex-lib.mjs';
 import { startMcpServer } from './mcp-lib.mjs';
 import { resolveCodexSelection } from './model-router.mjs';
 import { formalProperties, formalTimeoutMs, readPinnedFormalExecution, runFormalTurn } from './formal-dispatch.mjs';
@@ -29,17 +29,18 @@ const schema = {
     cwd: { type: 'string', description: 'Working directory. Defaults to the server process cwd.' },
     model: {
       type: 'string',
-      description: `Codex model, "auto", or alias ("coding", "arbiter"). Default resolves dynamically from ~/.codex/models_cache.json (currently ${DEFAULT_MODEL}; ${ARBITER_MODEL} for hard arbitration).`,
+      description: `Latest Astra only (currently ${DEFAULT_MODEL}). Older model names are redirected.`,
     },
     role: {
       type: 'string',
-      enum: ['auto', 'coding', 'review', 'arbiter', 'hard-logic'],
+      enum: ['auto', 'coding', 'review', 'recheck', 'discussion', 'arbiter', 'hard-logic'],
       description: 'Semantic role for automatic selection of the newest optimal Codex model.',
     },
+    escalation_reason: { type:'string', maxLength:160, description:'Short reason for a higher effort, without source text or secrets.' },
     reasoning_effort: {
       type: 'string',
-      enum: ['high', 'xhigh', 'ultra', 'max', 'medium', 'low'],
-      description: `Reasoning effort level. Default: ${DEFAULT_REASONING_EFFORT} (use high or xhigh for deep coding, R1/R2 review, and arbitration).`,
+      enum: ['low', 'medium', 'high', 'xhigh'],
+      description: 'Omit to use role defaults: discussion/recheck low, review medium, coding/hard-logic high, arbiter xhigh. Raising to high/xhigh requires escalation_reason.',
     },
     sandbox: {
       type: 'string',
@@ -59,8 +60,8 @@ startMcpServer({
     {
       name: 'codex_task',
       description:
-        `Hand a task to the local Codex CLI (${DEFAULT_MODEL} / ${ARBITER_MODEL}, reasoning_effort defaults to ${DEFAULT_REASONING_EFFORT}) and return its final answer. `
-        + 'Actively used for complex module coding (workspace-write), R1/R2 deep code review, and arbitration (read-only). '
+        `Hand a task to the local Codex CLI (${DEFAULT_MODEL}, role-based effort) and return its final answer. `
+        + 'Use for complete complex modules or independent review. Skip mechanical checks. On follow-up send changed areas, findings and regression risks only. '
         + 'Creates a persistent Codex CLI session. Returns JSON with answer, threadId, taskId, and desktopUrl; pass that threadId as resume for follow-ups. '
         + 'With formal=true, pass a task_id and prompt, or the decision_id and answer_index to resume. '
         + `Runs non-interactively with approvals disabled; default sandbox is ${DEFAULT_SANDBOX}. This is a CLI session, not the desktop create_thread API.`,
@@ -88,17 +89,18 @@ startMcpServer({
         const selection = pinned || resolveCodexSelection({
           model: args.model,
           role: args.role,
-          reasoningEffort: args.reasoning_effort ?? DEFAULT_REASONING_EFFORT,
+          reasoningEffort: args.reasoning_effort, sandbox, escalationReason: args.escalation_reason,
         });
         const model = selection.model;
         const runsDir = resolveRunsDir(cwd);
         if (args.formal === true) {
-          if (pinned && resolveCodexSelection({ model: pinned.model, reasoningEffort: pinned.reasoningEffort }).reasoningEffort
-            !== pinned.reasoningEffort) {
-            throw new Error('pinned Codex reasoning effort is no longer supported by the selected model');
+          if (pinned) {
+            const current = resolveCodexSelection(pinned);
+            if (current.model !== pinned.model || current.reasoningEffort !== pinned.reasoningEffort)
+              throw new Error('pinned Codex selection retired; re-plan before resuming');
           }
           const execution = pinned || {
-            model, reasoningEffort: selection.reasoningEffort, role: args.role ?? null, sandbox,
+            model, reasoningEffort: selection.reasoningEffort, role: args.role ?? null, sandbox, escalationReason: selection.escalationReason,
             requestedModel: args.model ?? null, requestedReasoningEffort: args.reasoning_effort ?? null,
           };
           const timeoutMs = formalTimeoutMs(args.timeout_seconds);
@@ -109,6 +111,7 @@ startMcpServer({
                 const result = await runCodex({
                   prompt, cwd, model, sandbox, resume, timeoutMs,
                   reasoningEffort: execution.reasoningEffort, fixedSelection: true,
+                  role: execution.role, escalationReason: execution.escalationReason, source:'formal', taskId:args.task_id,
                 });
                 return { ...result, processExited: true };
               } catch (error) {
@@ -141,7 +144,7 @@ startMcpServer({
             prompt: args.prompt,
             cwd,
             model,
-            role: args.role,
+            role: selection.role, source:'mcp', taskId, escalationReason: selection.escalationReason,
             reasoningEffort: selection.reasoningEffort,
             sandbox,
             timeoutMs: args.timeout_seconds === undefined ? undefined : args.timeout_seconds * 1000,

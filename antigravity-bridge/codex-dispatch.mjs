@@ -5,10 +5,10 @@
 //   node codex-dispatch.mjs --role=arbiter --reasoning=xhigh --read-only "minimal repro: ..."
 //   node codex-dispatch.mjs --write --reasoning=high --cwd=/path/to/repo "implement X and run the tests"
 //   node codex-dispatch.mjs --json ...
-import { runCodex, DEFAULT_REASONING_EFFORT, DEFAULT_SANDBOX } from './codex-lib.mjs';
+import { runCodex, DEFAULT_SANDBOX } from './codex-lib.mjs';
 
 const argv = process.argv.slice(2);
-const options = { reasoningEffort: DEFAULT_REASONING_EFFORT, sandbox: DEFAULT_SANDBOX, json: false };
+const options = { sandbox: DEFAULT_SANDBOX, json: false };
 const words = [];
 
 for (const arg of argv) {
@@ -18,6 +18,7 @@ for (const arg of argv) {
   else if (arg.startsWith('--prompt=')) options.prompt = arg.slice('--prompt='.length);
   else if (arg.startsWith('--cwd=')) options.cwd = arg.slice('--cwd='.length);
   else if (arg.startsWith('--model=')) options.model = arg.slice('--model='.length);
+  else if (arg.startsWith('--reason=')) options.escalationReason = arg.slice('--reason='.length);
   else if (arg.startsWith('--role=')) options.role = arg.slice('--role='.length);
   else if (arg.startsWith('--reasoning=')) options.reasoningEffort = arg.slice('--reasoning='.length);
   else if (arg.startsWith('--reasoning-effort=')) options.reasoningEffort = arg.slice('--reasoning-effort='.length);
@@ -29,7 +30,7 @@ for (const arg of argv) {
 
 const prompt = options.prompt ?? words.join(' ').trim();
 if (!prompt) {
-  console.error('usage: node codex-dispatch.mjs [--role=coding|review|arbiter|auto] [--model=auto|...] [--reasoning=high|xhigh] [--read-only|--write] [--cwd=DIR] [--timeout=SECONDS] [--resume=last|ID] [--json] <prompt>');
+  console.error('usage: node codex-dispatch.mjs [--role=coding|review|recheck|discussion|hard-logic|arbiter|auto] [--model=auto|...] [--reasoning=low|medium|high|xhigh] [--reason=TEXT] [--read-only|--write] [--cwd=DIR] [--timeout=SECONDS] [--resume=last|ID] [--json] <prompt>');
   process.exit(2);
 }
 
